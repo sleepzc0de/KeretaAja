@@ -1,0 +1,9 @@
+// vercel.json (Menjalankan cleanup setiap hari jam 03:00 WIB)
+{
+  "crons": [
+    {
+      "path": "/api/cron/cleanup",
+      "schedule": "0 20 * * *"
+    }
+  ]
+}

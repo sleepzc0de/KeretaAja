@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --bg-main: #f4f7fa;
+  --bg-surface: #ffffff;
+  --border-soft: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #64748b;
+  --accent-primary: #5b8fb9;
+  --accent-fg: #ffffff;
+  --base-map: #cbd5e1;
+
+  --corridor-blue: #2563eb;
+  --corridor-green: #16a34a;
+  --corridor-orange: #ea580c;
+  --corridor-purple: #9333ea;
+  --corridor-rangkas: #0f766e;
+
+  --status-safe-bg: #dcfce7;
+  --status-safe-text: #166534;
+  --status-warn-bg: #fef3c7;
+  --status-warn-text: #92400e;
+  --status-alert-bg: #fee2e2;
+  --status-alert-text: #991b1b;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-main: #0f172a;
+  --bg-surface: #1e293b;
+  --border-soft: #334155;
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-primary: #74a9d4;
+  --accent-fg: #0f172a;
+  --base-map: #475569;
+
+  --corridor-blue: #60a5fa;
+  --corridor-green: #4ade80;
+  --corridor-orange: #fb923c;
+  --corridor-purple: #c084fc;
+  --corridor-rangkas: #0d9488;
+
+  --status-safe-bg: rgba(34, 197, 94, 0.16);
+  --status-safe-text: #86efac;
+  --status-warn-bg: rgba(245, 158, 11, 0.16);
+  --status-warn-text: #fcd34d;
+  --status-alert-bg: rgba(239, 68, 68, 0.16);
+  --status-alert-text: #fca5a5;
+}
+
+html,
+body {
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+body {
+  font-family: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}

@@ -1,0 +1,87 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Station {
+  code      String          @id // CKR, BKS, BOO, MRI, JAKK, dll.
+  name      String
+  corridor  String          // "MAIN" | "MANGGARAI_LOOP" | "SENEN_LOOP" | "BOGOR_MAIN" | "NAMBO_BRANCH" | "TRANSIT"
+  lines     String[]        @default(["CIKARANG"])
+  sortOrder Int
+  stops     ScheduleStop[]
+  reports   NetizenReport[]
+}
+
+model Train {
+  id          Int            @id @default(autoincrement())
+  trainNumber String         @unique // No. KA: 5505, 1131, 1149F, dll.
+  relation    String         // Relasi: CKR - KPB, BOO - JAKK, NMO - JAKK, dll.
+  line        String         @default("CIKARANG") // "CIKARANG" | "BOGOR"
+  direction   String         @default("KE_JAKARTA") // "KE_JAKARTA" | "KE_CIKARANG" | "KE_BOGOR"
+  viaRoute    String         // "Via Manggarai" | "Via Pasar Senen" | "Jalur Bogor" | "Cabang Nambo" | dll.
+  trainSeries String         // 125CLI, 225CLI, 226CLI, 205JR
+  carCount    Int            // Jumlah gerbong: 8, 10, atau 12
+  ketCode     String?        // Loop trainset: L1 - L36
+  notes       String?        // Keterangan (mis. "Batal Sab/Min/Libur", "Naik mulai MTR")
+  stops       ScheduleStop[]
+  comments    RouteComment[]
+
+  @@index([line, direction])
+}
+
+model ScheduleStop {
+  id            Int     @id @default(autoincrement())
+  trainId       Int
+  stationCode   String
+  departureTime String  // Format "HH:MM"
+  sortMinutes   Int     // Menit sejak 00:00 (00:xx - 02:xx dihitung 24:xx - 26:xx)
+  stopOrder     Int
+
+  train         Train   @relation(fields: [trainId], references: [id], onDelete: Cascade)
+  station       Station @relation(fields: [stationCode], references: [code])
+
+  @@index([stationCode, sortMinutes])
+  @@index([trainId, stopOrder])
+}
+
+model RouteComment {
+  id              String   @id @default(cuid())
+  trainId         Int
+  authorTokenHash String   // SHA-256 HMAC dari cookie HttpOnly (token asli tidak disimpan)
+  ipHash          String?  // SHA-256 HMAC dari IP klien (IP asli tidak disimpan)
+  displayName     String?  @db.VarChar(40)
+  message         String   @db.VarChar(280)
+  createdAt       DateTime @default(now())
+
+  train           Train    @relation(fields: [trainId], references: [id], onDelete: Cascade)
+
+  @@index([trainId, createdAt(sort: Desc)])
+  @@index([authorTokenHash])
+  @@index([ipHash])
+}
+
+enum ReportStatus {
+  AMAN       // Tepat Waktu / Aman
+  PADAT      // Terlambat / Padat
+  GANGGUAN   // Gangguan / Rute Ditutup
+}
+
+model NetizenReport {
+  id          String       @id @default(cuid())
+  stationCode String
+  trainNumber String?
+  status      ReportStatus @default(AMAN)
+  message     String       @db.VarChar(280)
+  createdAt   DateTime     @default(now())
+  expiresAt   DateTime
+
+  station     Station      @relation(fields: [stationCode], references: [code])
+
+  @@index([expiresAt])
+  @@index([createdAt(sort: Desc)])
+}
