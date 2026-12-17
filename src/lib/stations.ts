@@ -1,10 +1,11 @@
-export type KrlLine = "CIKARANG" | "BOGOR" | "RANGKASBITUNG";
+export type KrlLine = "CIKARANG" | "BOGOR" | "RANGKASBITUNG" | "TANGERANG";
 
 export type StationCorridor =
   | "TRANSIT"
   | "CIKARANG"
   | "BOGOR"
-  | "RANGKASBITUNG";
+  | "RANGKASBITUNG"
+  | "TANGERANG";
 
 export interface StationDef {
   code: string;
@@ -20,21 +21,21 @@ export const STATIONS: readonly StationDef[] = [
     code: "MRI",
     name: "Manggarai",
     corridor: "TRANSIT",
-    lines: ["CIKARANG", "BOGOR", "RANGKASBITUNG"],
+    lines: ["CIKARANG", "BOGOR", "RANGKASBITUNG", "TANGERANG"],
     sortOrder: 1,
   },
   {
     code: "THB",
     name: "Tanah Abang",
     corridor: "TRANSIT",
-    lines: ["CIKARANG", "RANGKASBITUNG"],
+    lines: ["CIKARANG", "RANGKASBITUNG", "TANGERANG"],
     sortOrder: 2,
   },
   {
     code: "DU",
     name: "Duri",
     corridor: "TRANSIT",
-    lines: ["CIKARANG", "RANGKASBITUNG"],
+    lines: ["CIKARANG", "RANGKASBITUNG", "TANGERANG"],
     sortOrder: 3,
   },
   {
@@ -141,14 +142,14 @@ export const STATIONS: readonly StationDef[] = [
     code: "SUD",
     name: "Sudirman",
     corridor: "CIKARANG",
-    lines: ["CIKARANG", "RANGKASBITUNG"],
+    lines: ["CIKARANG", "RANGKASBITUNG", "TANGERANG"],
     sortOrder: 23,
   },
   {
     code: "SUDB",
     name: "Sudirmanbaru",
     corridor: "CIKARANG",
-    lines: ["CIKARANG", "RANGKASBITUNG"],
+    lines: ["CIKARANG", "RANGKASBITUNG", "TANGERANG"],
     sortOrder: 24,
   },
   {
@@ -525,6 +526,78 @@ export const STATIONS: readonly StationDef[] = [
     corridor: "RANGKASBITUNG",
     lines: ["RANGKASBITUNG"],
     sortOrder: 219,
+  },
+
+  // Lin Tangerang
+  {
+    code: "TNG",
+    name: "Tangerang",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 301,
+  },
+  {
+    code: "THI",
+    name: "Tanah Tinggi",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 302,
+  },
+  {
+    code: "BPR",
+    name: "Batuceper",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 303,
+  },
+  {
+    code: "PI",
+    name: "Poris",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 304,
+  },
+  {
+    code: "KDS",
+    name: "Kalideres",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 305,
+  },
+  {
+    code: "RW",
+    name: "Rawabuaya",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 306,
+  },
+  {
+    code: "BOI",
+    name: "Bojongindah",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 307,
+  },
+  {
+    code: "TKO",
+    name: "Taman Kota",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 308,
+  },
+  {
+    code: "PSG",
+    name: "Pesing",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 309,
+  },
+  {
+    code: "GRG",
+    name: "Grogol",
+    corridor: "TANGERANG",
+    lines: ["TANGERANG"],
+    sortOrder: 310,
   },
 ] as const;
 

@@ -12,6 +12,7 @@ import NetizenFeed from "./NetizenFeed";
 import RouteComments from "./RouteComments";
 import StationSelect from "./StationSelect";
 import TransitGuide from "./TransitGuide";
+import DonateButton from "./DonateButton";
 import {
   Train,
   Sun,
@@ -464,6 +465,8 @@ export default function KrlApp() {
             </div>
           </div>
 
+          <div className="flex items-center gap-2">
+  <DonateButton />
           <button
             type="button"
             onClick={() => setDarkMode(!darkMode)}
@@ -477,6 +480,7 @@ export default function KrlApp() {
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+          </div>
         </div>
       </header>
 
