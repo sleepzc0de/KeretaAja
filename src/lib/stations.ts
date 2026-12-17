@@ -1,11 +1,17 @@
-export type KrlLine = "CIKARANG" | "BOGOR" | "RANGKASBITUNG" | "TANGERANG";
+export type KrlLine =
+  | "CIKARANG"
+  | "BOGOR"
+  | "RANGKASBITUNG"
+  | "TANGERANG"
+  | "TANJUNG_PRIOK";
 
 export type StationCorridor =
   | "TRANSIT"
   | "CIKARANG"
   | "BOGOR"
   | "RANGKASBITUNG"
-  | "TANGERANG";
+  | "TANGERANG"
+  | "TANJUNG_PRIOK";
 
 export interface StationDef {
   code: string;
@@ -49,8 +55,15 @@ export const STATIONS: readonly StationDef[] = [
     code: "KPB",
     name: "Kampung Bandan",
     corridor: "TRANSIT",
-    lines: ["CIKARANG"],
+    lines: ["CIKARANG", "TANJUNG_PRIOK"],
     sortOrder: 5,
+  },
+  {
+    code: "JAKK",
+    name: "Jakarta Kota",
+    corridor: "TRANSIT",
+    lines: ["BOGOR", "TANJUNG_PRIOK"],
+    sortOrder: 6,
   },
 
   // Lin Cikarang
@@ -210,13 +223,6 @@ export const STATIONS: readonly StationDef[] = [
   },
 
   // Lin Bogor & Nambo
-  {
-    code: "JAKK",
-    name: "Jakarta Kota",
-    corridor: "BOGOR",
-    lines: ["BOGOR"],
-    sortOrder: 101,
-  },
   {
     code: "JAY",
     name: "Jayakarta",
@@ -598,6 +604,29 @@ export const STATIONS: readonly StationDef[] = [
     corridor: "TANGERANG",
     lines: ["TANGERANG"],
     sortOrder: 310,
+  },
+
+  // Lin Tanjung Priok
+  {
+    code: "TPK",
+    name: "Tanjung Priok",
+    corridor: "TANJUNG_PRIOK",
+    lines: ["TANJUNG_PRIOK"],
+    sortOrder: 401,
+  },
+  {
+    code: "JIS",
+    name: "JIS",
+    corridor: "TANJUNG_PRIOK",
+    lines: ["TANJUNG_PRIOK"],
+    sortOrder: 402,
+  },
+  {
+    code: "AC",
+    name: "Ancol",
+    corridor: "TANJUNG_PRIOK",
+    lines: ["TANJUNG_PRIOK"],
+    sortOrder: 403,
   },
 ] as const;
 
