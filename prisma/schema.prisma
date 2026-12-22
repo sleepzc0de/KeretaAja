@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Station {
@@ -84,4 +85,25 @@ model NetizenReport {
 
   @@index([expiresAt])
   @@index([createdAt(sort: Desc)])
+}
+
+model NetizenComment {
+  id          String   @id @default(cuid())
+  trainNumber String   @default("GENERAL")
+  stationCode String?
+  author      String   @default("Netizen KRL")
+  line        String   @default("ALL")
+  message     String
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([trainNumber, createdAt])
+  @@index([line, createdAt])
+}
+
+model CommentRateLimit {
+  clientKey     String    @id
+  count         Int       @default(0)
+  cooldownUntil DateTime?
+  updatedAt     DateTime  @updatedAt
 }

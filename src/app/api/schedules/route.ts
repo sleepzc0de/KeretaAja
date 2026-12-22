@@ -1,140 +1,128 @@
-import { NextRequest, NextResponse } from "next/server";
-import {
-  applyCommentCountsToFallback,
-  isWithinTimeWindow,
-  mapTrainToScheduleDto,
-  type IndexedTrain,
-  type RouteFallbackInfo,
-} from "@/lib/route-planner";
-import {
-  getCachedCommentCounts,
-  getCachedRouteFallback,
-  getCachedScheduleIndex,
-} from "@/lib/schedule-cache";
+import { connection, NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 
-const VALID_LINES = new Set(["CIKARANG", "BOGOR", "RANGKASBITUNG"]);
-const VALID_DIRECTIONS = new Set([
+const ALLOWED_LINES = new Set([
+  "CIKARANG",
+  "BOGOR",
+  "RANGKASBITUNG",
+  "TANGERANG",
+  "TANJUNG_PRIOK",
+]);
+
+const ALLOWED_DIRECTIONS = new Set([
   "KE_JAKARTA",
   "KE_CIKARANG",
   "KE_BOGOR",
   "KE_RANGKASBITUNG",
+  "KE_TANGERANG",
+  "KE_TANJUNG_PRIOK",
 ]);
-const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-
-function toSortMinutes(hhmm: string): number | null {
-  const match = hhmm.trim().match(TIME_REGEX);
-  if (!match) return null;
-  const h = parseInt(match[1], 10);
-  const m = parseInt(match[2], 10);
-  const adjustedHour = h < 3 ? h + 24 : h;
-  return adjustedHour * 60 + m;
-}
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
+  // Tandai route sebagai dinamis sebelum masuk blok try/catch
+  await connection();
+
+  const searchParams = req.nextUrl.searchParams;
+  const station = (searchParams.get("station") ?? "MRI").trim().toUpperCase();
+  const rawTo = (searchParams.get("to") ?? "").trim().toUpperCase();
+  const to = rawTo && rawTo !== station ? rawTo : "";
+  const rawLine = (searchParams.get("line") ?? "ALL").trim().toUpperCase();
+  const rawDirection = (searchParams.get("direction") ?? "ALL")
+    .trim()
+    .toUpperCase();
+
+  const lineFilter =
+    rawLine !== "ALL" && ALLOWED_LINES.has(rawLine) ? rawLine : undefined;
+  const directionFilter =
+    rawDirection !== "ALL" && ALLOWED_DIRECTIONS.has(rawDirection)
+      ? rawDirection
+      : undefined;
 
   try {
-    const rawLine = (searchParams.get("line") || "ALL").toUpperCase();
-    const line = VALID_LINES.has(rawLine) ? rawLine : "ALL";
+    const trains = await prisma.train.findMany({
+      where: {
+        ...(lineFilter ? { line: lineFilter } : {}),
+        ...(directionFilter ? { direction: directionFilter } : {}),
+        AND: [
+          { stops: { some: { stationCode: station } } },
+          ...(to ? [{ stops: { some: { stationCode: to } } }] : []),
+        ],
+      },
+      include: {
+        stops: {
+          orderBy: { stopOrder: "asc" },
+        },
+      },
+    });
 
-    const rawDirection = (searchParams.get("direction") || "").toUpperCase();
-    const direction = VALID_DIRECTIONS.has(rawDirection) ? rawDirection : "";
+    const schedules = trains
+      .map((train) => {
+        const originStop = train.stops.find((s) => s.stationCode === station);
+        if (!originStop) return null;
 
-    const from = (searchParams.get("from") || "").trim().toUpperCase().slice(0, 10);
-    const to = (searchParams.get("to") || "").trim().toUpperCase().slice(0, 10);
-    const q = (searchParams.get("q") || "").trim().slice(0, 60).toLowerCase();
-
-    const allDay = searchParams.get("allDay") === "true";
-    const timeFromRaw = (searchParams.get("timeFrom") || "").trim();
-    const timeToRaw = (searchParams.get("timeTo") || "").trim();
-
-    const timeFrom = !allDay && TIME_REGEX.test(timeFromRaw) ? timeFromRaw : "";
-    const timeTo = !allDay && TIME_REGEX.test(timeToRaw) ? timeToRaw : "";
-    const startMin = timeFrom ? toSortMinutes(timeFrom) : null;
-    const endMin = timeTo ? toSortMinutes(timeTo) : null;
-
-    const [index, commentCounts] = await Promise.all([
-      getCachedScheduleIndex(),
-      getCachedCommentCounts(),
-    ]);
-
-    let candidates: IndexedTrain[];
-    if (from) {
-      candidates = (index.trainsAtStation.get(from) || []).map((e) => e.indexed);
-    } else if (to) {
-      candidates = (index.trainsAtStation.get(to) || []).map((e) => e.indexed);
-    } else {
-      candidates = index.indexedTrains;
-    }
-
-    const filtered = candidates
-      .filter((indexed) => {
-        const train = indexed.record;
-        if (line !== "ALL" && train.line !== line) return false;
-        if (direction && train.direction !== direction) return false;
-
-        if (q) {
-          const hit =
-            train.trainNumber.toLowerCase().includes(q) ||
-            train.relation.toLowerCase().includes(q) ||
-            train.viaRoute.toLowerCase().includes(q);
-          if (!hit) return false;
-        }
-
-        const fromIdx = from ? indexed.stopIndex.get(from) : undefined;
-        const toIdx = to ? indexed.stopIndex.get(to) : undefined;
-
-        if (from && to) {
-          return fromIdx !== undefined && toIdx !== undefined && toIdx > fromIdx;
-        }
-        if (from) {
-          return fromIdx !== undefined && fromIdx < train.stops.length - 1;
-        }
+        let destStop = null;
         if (to) {
-          return toIdx !== undefined && toIdx > 0;
+          destStop =
+            train.stops.find(
+              (s) => s.stationCode === to && s.stopOrder > originStop.stopOrder
+            ) ?? null;
+          if (!destStop) return null;
         }
-        return true;
+
+        const durationMinutes = destStop
+          ? Math.max(1, destStop.sortMinutes - originStop.sortMinutes)
+          : null;
+
+        return {
+          id: train.id,
+          trainNumber: train.trainNumber,
+          relation: train.relation,
+          line: train.line,
+          direction: train.direction,
+          viaRoute: train.viaRoute,
+          trainSeries: train.trainSeries,
+          carCount: train.carCount,
+          ketCode: train.ketCode,
+          notes: train.notes,
+          departureTime: originStop.departureTime.replace(".", ":"),
+          sortMinutes: originStop.sortMinutes,
+          arrivalTime: destStop
+            ? destStop.departureTime.replace(".", ":")
+            : null,
+          durationMinutes,
+          stops: train.stops.map((s) => ({
+            stationCode: s.stationCode,
+            departureTime: s.departureTime.replace(".", ":"),
+            stopOrder: s.stopOrder,
+          })),
+        };
       })
-      .map((indexed) =>
-        mapTrainToScheduleDto(
-          indexed.record,
-          from,
-          to,
-          commentCounts.get(indexed.record.id) ?? 0
-        )
-      )
-      .filter((item) => isWithinTimeWindow(item.sortMinutes, startMin, endMin))
+      .filter((item): item is NonNullable<typeof item> => item !== null)
       .sort((a, b) => a.sortMinutes - b.sortMinutes);
 
-    let fallback: RouteFallbackInfo | null = null;
-
-    if (filtered.length === 0 && from && to) {
-      const cacheKey = `${from}|${to}|${allDay ? "ALL" : "WIN"}|${timeFrom}|${timeTo}`;
-      const rawFallback = getCachedRouteFallback({
-        index,
-        fromCode: from,
-        toCode: to,
-        startMin,
-        endMin,
-        allDay,
-        cacheKey,
-      });
-      fallback = applyCommentCountsToFallback(rawFallback, commentCounts);
-    }
-
     return NextResponse.json(
-      { data: filtered, fallback },
+      {
+        station,
+        to: to || null,
+        line: lineFilter ?? "ALL",
+        direction: directionFilter ?? "ALL",
+        total: schedules.length,
+        schedules,
+      },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
         },
       }
     );
-  } catch (err) {
-    console.error("GET /api/schedules error:", err);
+  } catch (error) {
+    console.error("GET /api/schedules error:", error);
     return NextResponse.json(
-      { error: "Gagal mengambil jadwal dari database." },
-      { status: 500 }
+      { error: "Gagal mengambil data jadwal KRL dari database." },
+      {
+        status: 500,
+        headers: { "Cache-Control": "no-store" },
+      }
     );
   }
 }
