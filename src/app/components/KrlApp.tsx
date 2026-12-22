@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  MapPin,
   MessageCircle,
   Moon,
   RefreshCw,
@@ -16,12 +17,7 @@ import {
   Sun,
   Train,
 } from "lucide-react";
-import {
-  KrlLine,
-  STATION_MAP,
-  getStationsByLine,
-  isStationInLine,
-} from "@/lib/stations";
+import { KrlLine, STATION_MAP, isStationInLine } from "@/lib/stations";
 import {
   findBestDepartureIndex,
   formatDurationLabel,
@@ -96,6 +92,15 @@ const LINE_META: Record<string, { label: string; color: string }> = {
     label: "Lin Tanjung Priok",
     color: "var(--corridor-priok)",
   },
+};
+
+const QUICK_STATIONS_BY_LINE: Record<LineFilter, readonly string[]> = {
+  ALL: ["MRI", "THB", "JAKK", "BKS", "BOO", "DU"],
+  CIKARANG: ["CKR", "BKS", "JNG", "MRI", "SUD", "THB"],
+  BOGOR: ["BOO", "DP", "CTA", "MRI", "JAKK"],
+  RANGKASBITUNG: ["RK", "PRP", "SRP", "KBY", "THB"],
+  TANGERANG: ["TNG", "BPR", "RW", "DU"],
+  TANJUNG_PRIOK: ["TPK", "AC", "KPB", "JAKK"],
 };
 
 const DIRECTION_LABELS: Record<string, string> = {
@@ -200,7 +205,7 @@ function normalizeSchedules(payload: unknown): ScheduleItem[] {
 
 export default function KrlApp() {
   const [selectedLine, setSelectedLine] = useState<LineFilter>("ALL");
-  const [fromStation, setFromStation] = useState<string>("MRI");
+  const [fromStation, setFromStation] = useState<string>("");
   const [toStation, setToStation] = useState<string>("");
   const [selectedDirection, setSelectedDirection] = useState<string>("ALL");
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
@@ -208,12 +213,11 @@ export default function KrlApp() {
   const [onlyUpcoming, setOnlyUpcoming] = useState<boolean>(true);
 
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expandedTrainId, setExpandedTrainId] = useState<string | null>(null);
   const [openCommentKey, setOpenCommentKey] = useState<string | null>(null);
 
-  // Jumlah komentar aktif (5 menit) per No. KA + kuota user
   const [commentCounts, setCommentCounts] = useState<Record<string, number>>(
     {}
   );
@@ -255,7 +259,7 @@ export default function KrlApp() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Polling jumlah komentar aktif (5 menit terakhir) per KA tiap 15 detik
+  // Polling jumlah komentar hanya berjalan setelah user memilih stasiun
   const fetchCommentCounts = useCallback(async () => {
     try {
       const res = await fetch("/api/comments?counts=1", { cache: "no-store" });
@@ -273,10 +277,11 @@ export default function KrlApp() {
   }, []);
 
   useEffect(() => {
+    if (!fromStation) return;
     fetchCommentCounts();
     const timer = window.setInterval(fetchCommentCounts, 15000);
     return () => window.clearInterval(timer);
-  }, [fetchCommentCounts]);
+  }, [fromStation, fetchCommentCounts]);
 
   const handleSyncCommentMeta = useCallback(
     (trainNumber: string, activeCount: number, quota?: CommentQuotaState) => {
@@ -301,12 +306,11 @@ export default function KrlApp() {
     setSelectedLine(nextLine);
     setSelectedDirection("ALL");
     setOpenCommentKey(null);
+    setExpandedTrainId(null);
+
     if (nextLine !== "ALL") {
-      if (!isStationInLine(fromStation, nextLine)) {
-        const lineStations = getStationsByLine(nextLine);
-        if (lineStations.length > 0) {
-          setFromStation(lineStations[0].code);
-        }
+      if (fromStation && !isStationInLine(fromStation, nextLine)) {
+        setFromStation("");
       }
       if (toStation && !isStationInLine(toStation, nextLine)) {
         setToStation("");
@@ -318,15 +322,17 @@ export default function KrlApp() {
     setFromStation(code);
     setSelectedDirection("ALL");
     setOpenCommentKey(null);
+    setExpandedTrainId(null);
   };
 
   const handleSwapStations = () => {
-    if (!toStation) return;
+    if (!fromStation || !toStation) return;
     const prevFrom = fromStation;
     setFromStation(toStation);
     setToStation(prevFrom);
     setSelectedDirection("ALL");
     setOpenCommentKey(null);
+    setExpandedTrainId(null);
   };
 
   const handleSelectTransitDestination = (transitCode: string) => {
@@ -337,7 +343,12 @@ export default function KrlApp() {
   };
 
   const fetchSchedules = useCallback(async () => {
-    if (!fromStation) return;
+    if (!fromStation) {
+      setSchedules([]);
+      setErrorMsg(null);
+      setLoading(false);
+      return;
+    }
 
     setLoading(true);
     setErrorMsg(null);
@@ -442,8 +453,9 @@ export default function KrlApp() {
   const bestTrain =
     bestDepartureIndex >= 0 ? filteredSchedules[bestDepartureIndex] : null;
 
-  const fromName = STATION_MAP[fromStation] ?? fromStation;
+  const fromName = fromStation ? (STATION_MAP[fromStation] ?? fromStation) : "";
   const toName = toStation ? (STATION_MAP[toStation] ?? toStation) : "";
+  const quickStations = QUICK_STATIONS_BY_LINE[selectedLine];
 
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
@@ -541,12 +553,14 @@ export default function KrlApp() {
               value={fromStation}
               onChange={handleFromStationChange}
               line={selectedLine}
+              allowEmpty
+              placeholder="Pilih stasiun keberangkatan..."
             />
 
             <button
               type="button"
               onClick={handleSwapStations}
-              disabled={!toStation}
+              disabled={!fromStation || !toStation}
               className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45 md:w-10 md:px-0 cursor-pointer"
               title="Tukar stasiun asal & tujuan"
               aria-label="Tukar stasiun asal dan tujuan"
@@ -565,7 +579,7 @@ export default function KrlApp() {
             />
           </div>
 
-          {availableDirections.length > 1 && (
+          {fromStation && availableDirections.length > 1 && (
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-[11px] font-semibold text-[var(--text-secondary)]">
                 Arah:
@@ -598,387 +612,435 @@ export default function KrlApp() {
             </div>
           )}
 
-          <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative flex-1 lg:max-w-xs">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari No. KA, relasi, loop, rute..."
-                className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] py-2 pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              />
-            </div>
+          {fromStation && (
+            <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-3.5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative flex-1 lg:max-w-xs">
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-secondary)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Cari No. KA, relasi, loop, rute..."
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] py-2 pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                />
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] p-0.5 text-xs">
-                <Calendar className="ml-2 h-3.5 w-3.5 text-[var(--text-secondary)]" />
-                {(
-                  [
-                    { id: "WEEKDAY", label: "Kerja" },
-                    { id: "WEEKEND", label: "Libur" },
-                    { id: "ALL", label: "Semua" },
-                  ] as const
-                ).map((d) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] p-0.5 text-xs">
+                  <Calendar className="ml-2 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                  {(
+                    [
+                      { id: "WEEKDAY", label: "Kerja" },
+                      { id: "WEEKEND", label: "Libur" },
+                      { id: "ALL", label: "Semua" },
+                    ] as const
+                  ).map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDayFilter(d.id)}
+                      className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        dayFilter === d.id
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] p-0.5 text-xs">
                   <button
-                    key={d.id}
                     type="button"
-                    onClick={() => setDayFilter(d.id)}
+                    onClick={() => setOnlyUpcoming(true)}
                     className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
-                      dayFilter === d.id
+                      onlyUpcoming
                         ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {d.label}
+                    Akan Datang
                   </button>
-                ))}
-              </div>
-
-              <div className="inline-flex rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setOnlyUpcoming(true)}
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
-                    onlyUpcoming
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Akan Datang
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOnlyUpcoming(false)}
-                  className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
-                    !onlyUpcoming
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  Semua Jam
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  fetchSchedules();
-                  fetchCommentCounts();
-                }}
-                disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] disabled:opacity-50 cursor-pointer"
-                title="Muat ulang jadwal & komentar"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-                />
-                <span>Refresh</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Panel Rekomendasi Jam Keberangkatan */}
-        {!loading && !errorMsg && filteredSchedules.length > 0 && (
-          <DeparturePrepBar
-            travelMinutes={travelMinutes}
-            onChangeTravelMinutes={setTravelMinutes}
-            nowServiceMinutes={nowServiceMinutes}
-            bestTrain={
-              bestTrain
-                ? {
-                    trainNumber: bestTrain.trainNumber,
-                    departureTime: bestTrain.departureTime,
-                    relation: bestTrain.relation,
-                  }
-                : null
-            }
-          />
-        )}
-
-        {/* Panduan Transit */}
-        {toStation && toStation !== fromStation && (
-          <TransitGuide
-            from={fromStation}
-            to={toStation}
-            onSelectTransitDestination={handleSelectTransitDestination}
-          />
-        )}
-
-        {/* Daftar Jadwal Kereta (dengan Komen Live Per KA) */}
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-[var(--text-primary)] sm:text-base">
-                Jadwal dari {fromName}
-                {toName ? ` → ${toName}` : ""}
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Menampilkan {filteredSchedules.length} perjalanan
-                {onlyUpcoming ? " mulai sekarang (WIB)" : " (sehari penuh)"} •
-                Klik tombol <strong>Komen</strong> di tiap kereta untuk info
-                live 5 menit
-              </p>
-            </div>
-
-            {wibClock && (
-              <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] md:hidden">
-                <Clock className="h-3.5 w-3.5" />
-                {wibClock} WIB
-              </span>
-            )}
-          </div>
-
-          {loading ? (
-            <div className="space-y-3">
-              {[1, 2, 3, 4].map((n) => (
-                <div
-                  key={n}
-                  className="h-28 animate-pulse rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)]"
-                />
-              ))}
-            </div>
-          ) : errorMsg ? (
-            <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-6 text-center">
-              <p className="text-sm font-semibold text-[var(--status-alert-text)]">
-                {errorMsg}
-              </p>
-              <button
-                type="button"
-                onClick={fetchSchedules}
-                className="mt-3 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] transition hover:opacity-90 cursor-pointer"
-              >
-                Coba Lagi
-              </button>
-            </div>
-          ) : filteredSchedules.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] p-8 text-center">
-              <Train className="mx-auto h-8 w-8 text-[var(--text-secondary)] opacity-60" />
-              <p className="mt-2.5 text-sm font-semibold text-[var(--text-primary)]">
-                Tidak ada jadwal kereta langsung ditemukan
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                {onlyUpcoming
-                  ? "Coba pindah ke tab 'Semua Jam', ubah filter arah/hari, atau cek panduan transit di atas."
-                  : "Periksa filter lin, arah, atau pilih stasiun lain."}
-              </p>
-              <div className="mt-3 flex flex-wrap justify-center gap-2">
-                {onlyUpcoming && (
                   <button
                     type="button"
                     onClick={() => setOnlyUpcoming(false)}
-                    className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
-                  >
-                    Tampilkan Semua Jam
-                  </button>
-                )}
-                {selectedDirection !== "ALL" && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedDirection("ALL")}
-                    className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
-                  >
-                    Reset Filter Arah
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredSchedules.map((item, idx) => {
-                const rowKey =
-                  item.id ?? `${item.trainNumber}-${item.departureTime}-${idx}`;
-                const lineMeta = LINE_META[item.line] ?? {
-                  label: item.line,
-                  color: "var(--accent-primary)",
-                };
-                const isBest = idx === bestDepartureIndex;
-                const isStopsExpanded = expandedTrainId === rowKey;
-                const isCommentsOpen = openCommentKey === rowKey;
-                const activeCommentsCount =
-                  commentCounts[item.trainNumber] ?? 0;
-
-                return (
-                  <article
-                    key={rowKey}
-                    className={`rounded-2xl border bg-[var(--bg-surface)] p-4 transition ${
-                      isBest
-                        ? "border-[var(--accent-primary)] shadow-sm ring-1 ring-[var(--accent-primary)]/30"
-                        : "border-[var(--border-soft)] hover:border-[var(--accent-primary)]/50"
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                      !onlyUpcoming
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex items-start gap-3.5">
-                        <div className="shrink-0 text-center">
-                          <p className="font-mono text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-                            {item.departureTime}
-                          </p>
-                          {item.arrivalTime && (
-                            <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-                              tiba {item.arrivalTime}
-                            </p>
-                          )}
-                          {item.durationMinutes && (
-                            <p className="mt-0.5 rounded bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-primary)]">
-                              ~{formatDurationLabel(item.durationMinutes)}
-                            </p>
-                          )}
-                        </div>
+                    Semua Jam
+                  </button>
+                </div>
 
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
-                              style={{ backgroundColor: lineMeta.color }}
-                            >
-                              {lineMeta.label}
-                            </span>
-                            <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
-                              KA {item.trainNumber}
-                            </span>
-                            {item.carCount && (
-                              <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                                {item.trainSeries
-                                  ? `${item.trainSeries} • `
-                                  : ""}
-                                {item.carCount} SF
-                              </span>
-                            )}
-                            {item.ketCode && (
-                              <span className="rounded-md bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
-                                {item.ketCode}
-                              </span>
-                            )}
-                          </div>
-
-                          <p className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">
-                            {item.relation}
-                          </p>
-
-                          <p className="text-xs text-[var(--text-secondary)]">
-                            {item.viaRoute ||
-                              DIRECTION_LABELS[item.direction] ||
-                              item.direction}
-                          </p>
-
-                          {item.notes && item.notes !== "-" && (
-                            <p className="mt-1 inline-block rounded-md bg-[var(--status-warn-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
-                              Catatan: {item.notes}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Tombol Aksi Kartu: Komen Per KA & Daftar Stasiun */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenCommentKey(isCommentsOpen ? null : rowKey)
-                          }
-                          aria-expanded={isCommentsOpen}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
-                            isCommentsOpen
-                              ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-fg)]"
-                              : activeCommentsCount > 0
-                                ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20"
-                                : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/50 hover:text-[var(--text-primary)]"
-                          }`}
-                        >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          <span>Komen</span>
-                          {activeCommentsCount > 0 && (
-                            <span
-                              className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
-                                isCommentsOpen
-                                  ? "bg-white/25 text-current"
-                                  : "bg-[var(--accent-primary)] text-[var(--accent-fg)]"
-                              }`}
-                            >
-                              {activeCommentsCount}
-                            </span>
-                          )}
-                        </button>
-
-                        {item.stops && item.stops.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedTrainId(
-                                isStopsExpanded ? null : rowKey
-                              )
-                            }
-                            aria-expanded={isStopsExpanded}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] cursor-pointer"
-                          >
-                            <span>{item.stops.length} stasiun</span>
-                            {isStopsExpanded ? (
-                              <ChevronUp className="h-3.5 w-3.5" />
-                            ) : (
-                              <ChevronDown className="h-3.5 w-3.5" />
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Strip Rekomendasi Jam Keberangkatan */}
-                    <DepartureRecommendationRow
-                      departureTime={item.departureTime}
-                      travelMinutes={travelMinutes}
-                      nowServiceMinutes={nowServiceMinutes}
-                      isBestPick={isBest}
-                    />
-
-                    {/* Panel Komentar Fokus Per Jadwal KA */}
-                    {isCommentsOpen && (
-                      <TrainComments
-                        trainNumber={item.trainNumber}
-                        relation={item.relation}
-                        line={item.line}
-                        stationCode={fromStation}
-                        initialQuota={commentQuota}
-                        onSyncMeta={handleSyncCommentMeta}
-                      />
-                    )}
-
-                    {/* Daftar Stasiun Singgah */}
-                    {isStopsExpanded && item.stops && item.stops.length > 0 && (
-                      <div className="mt-3 border-t border-[var(--border-soft)] pt-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {item.stops.map((stop, sIdx) => {
-                            const isSelected =
-                              stop.stationCode === fromStation ||
-                              stop.stationCode === toStation;
-                            return (
-                              <span
-                                key={`${stop.stationCode}-${sIdx}`}
-                                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
-                                  isSelected
-                                    ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-bold text-[var(--text-primary)]"
-                                    : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)]"
-                                }`}
-                              >
-                                <span>
-                                  {STATION_MAP[stop.stationCode] ??
-                                    stop.stationCode}
-                                </span>
-                                <span className="font-mono font-semibold">
-                                  {stop.departureTime.replace(".", ":")}
-                                </span>
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    fetchSchedules();
+                    fetchCommentCounts();
+                  }}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] disabled:opacity-50 cursor-pointer"
+                  title="Muat ulang jadwal & komentar"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                  />
+                  <span>Refresh</span>
+                </button>
+              </div>
             </div>
           )}
         </section>
+
+        {/* Tampilan Awal sebelum Stasiun Keberangkatan Dipilih */}
+        {!fromStation ? (
+          <section className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] px-5 py-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-primary)]/12 text-[var(--accent-primary)]">
+              <MapPin className="h-6 w-6" />
+            </div>
+            <h2 className="mt-3 text-sm font-bold text-[var(--text-primary)] sm:text-base">
+              Pilih Stasiun Keberangkatan Terlebih Dahulu
+            </h2>
+            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+              Jadwal KRL baru akan dimuat setelah Anda memilih stasiun asal di
+              atas agar halaman tetap ringan dan hemat kuota.
+            </p>
+
+            <div className="mt-5">
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Atau pilih cepat stasiun populer:
+              </p>
+              <div className="mt-2.5 flex flex-wrap justify-center gap-2">
+                {quickStations.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => handleFromStationChange(code)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--accent-primary)] cursor-pointer"
+                  >
+                    <span>{STATION_MAP[code] ?? code}</span>
+                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                      {code}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* Panel Rekomendasi Jam Keberangkatan */}
+            {!loading && !errorMsg && filteredSchedules.length > 0 && (
+              <DeparturePrepBar
+                travelMinutes={travelMinutes}
+                onChangeTravelMinutes={setTravelMinutes}
+                nowServiceMinutes={nowServiceMinutes}
+                bestTrain={
+                  bestTrain
+                    ? {
+                        trainNumber: bestTrain.trainNumber,
+                        departureTime: bestTrain.departureTime,
+                        relation: bestTrain.relation,
+                      }
+                    : null
+                }
+              />
+            )}
+
+            {/* Panduan Transit */}
+            {toStation && toStation !== fromStation && (
+              <TransitGuide
+                from={fromStation}
+                to={toStation}
+                onSelectTransitDestination={handleSelectTransitDestination}
+              />
+            )}
+
+            {/* Daftar Jadwal Kereta (dengan Komen Live Per KA) */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-[var(--text-primary)] sm:text-base">
+                    Jadwal dari {fromName}
+                    {toName ? ` → ${toName}` : ""}
+                  </h2>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Menampilkan {filteredSchedules.length} perjalanan
+                    {onlyUpcoming
+                      ? " mulai sekarang (WIB)"
+                      : " (sehari penuh)"}{" "}
+                    • Klik tombol <strong>Komen</strong> di tiap kereta untuk
+                    info live 5 menit
+                  </p>
+                </div>
+
+                {wibClock && (
+                  <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-secondary)] md:hidden">
+                    <Clock className="h-3.5 w-3.5" />
+                    {wibClock} WIB
+                  </span>
+                )}
+              </div>
+
+              {loading ? (
+                <div className="space-y-3">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div
+                      key={n}
+                      className="h-28 animate-pulse rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)]"
+                    />
+                  ))}
+                </div>
+              ) : errorMsg ? (
+                <div className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-6 text-center">
+                  <p className="text-sm font-semibold text-[var(--status-alert-text)]">
+                    {errorMsg}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={fetchSchedules}
+                    className="mt-3 rounded-xl bg-[var(--accent-primary)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] transition hover:opacity-90 cursor-pointer"
+                  >
+                    Coba Lagi
+                  </button>
+                </div>
+              ) : filteredSchedules.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] p-8 text-center">
+                  <Train className="mx-auto h-8 w-8 text-[var(--text-secondary)] opacity-60" />
+                  <p className="mt-2.5 text-sm font-semibold text-[var(--text-primary)]">
+                    Tidak ada jadwal kereta langsung ditemukan
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    {onlyUpcoming
+                      ? "Coba pindah ke tab 'Semua Jam', ubah filter arah/hari, atau cek panduan transit di atas."
+                      : "Periksa filter lin, arah, atau pilih stasiun lain."}
+                  </p>
+                  <div className="mt-3 flex flex-wrap justify-center gap-2">
+                    {onlyUpcoming && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyUpcoming(false)}
+                        className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                      >
+                        Tampilkan Semua Jam
+                      </button>
+                    )}
+                    {selectedDirection !== "ALL" && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDirection("ALL")}
+                        className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-primary)] cursor-pointer"
+                      >
+                        Reset Filter Arah
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredSchedules.map((item, idx) => {
+                    const rowKey =
+                      item.id ??
+                      `${item.trainNumber}-${item.departureTime}-${idx}`;
+                    const lineMeta = LINE_META[item.line] ?? {
+                      label: item.line,
+                      color: "var(--accent-primary)",
+                    };
+                    const isBest = idx === bestDepartureIndex;
+                    const isStopsExpanded = expandedTrainId === rowKey;
+                    const isCommentsOpen = openCommentKey === rowKey;
+                    const activeCommentsCount =
+                      commentCounts[item.trainNumber] ?? 0;
+
+                    return (
+                      <article
+                        key={rowKey}
+                        className={`rounded-2xl border bg-[var(--bg-surface)] p-4 transition ${
+                          isBest
+                            ? "border-[var(--accent-primary)] shadow-sm ring-1 ring-[var(--accent-primary)]/30"
+                            : "border-[var(--border-soft)] hover:border-[var(--accent-primary)]/50"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="flex items-start gap-3.5">
+                            <div className="shrink-0 text-center">
+                              <p className="font-mono text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+                                {item.departureTime}
+                              </p>
+                              {item.arrivalTime && (
+                                <p className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                  tiba {item.arrivalTime}
+                                </p>
+                              )}
+                              {item.durationMinutes && (
+                                <p className="mt-0.5 rounded bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent-primary)]">
+                                  ~{formatDurationLabel(item.durationMinutes)}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
+                                  style={{ backgroundColor: lineMeta.color }}
+                                >
+                                  {lineMeta.label}
+                                </span>
+                                <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                                  KA {item.trainNumber}
+                                </span>
+                                {item.carCount && (
+                                  <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                    {item.trainSeries
+                                      ? `${item.trainSeries} • `
+                                      : ""}
+                                    {item.carCount} SF
+                                  </span>
+                                )}
+                                {item.ketCode && (
+                                  <span className="rounded-md bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+                                    {item.ketCode}
+                                  </span>
+                                )}
+                              </div>
+
+                              <p className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">
+                                {item.relation}
+                              </p>
+
+                              <p className="text-xs text-[var(--text-secondary)]">
+                                {item.viaRoute ||
+                                  DIRECTION_LABELS[item.direction] ||
+                                  item.direction}
+                              </p>
+
+                              {item.notes && item.notes !== "-" && (
+                                <p className="mt-1 inline-block rounded-md bg-[var(--status-warn-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
+                                  Catatan: {item.notes}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Tombol Aksi Kartu: Komen Per KA & Daftar Stasiun */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenCommentKey(
+                                  isCommentsOpen ? null : rowKey
+                                )
+                              }
+                              aria-expanded={isCommentsOpen}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                                isCommentsOpen
+                                  ? "border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--accent-fg)]"
+                                  : activeCommentsCount > 0
+                                    ? "border-[var(--accent-primary)]/50 bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] hover:bg-[var(--accent-primary)]/20"
+                                    : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/50 hover:text-[var(--text-primary)]"
+                              }`}
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>Komen</span>
+                              {activeCommentsCount > 0 && (
+                                <span
+                                  className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                                    isCommentsOpen
+                                      ? "bg-white/25 text-current"
+                                      : "bg-[var(--accent-primary)] text-[var(--accent-fg)]"
+                                  }`}
+                                >
+                                  {activeCommentsCount}
+                                </span>
+                              )}
+                            </button>
+
+                            {item.stops && item.stops.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedTrainId(
+                                    isStopsExpanded ? null : rowKey
+                                  )
+                                }
+                                aria-expanded={isStopsExpanded}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <span>{item.stops.length} stasiun</span>
+                                {isStopsExpanded ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Strip Rekomendasi Jam Keberangkatan */}
+                        <DepartureRecommendationRow
+                          departureTime={item.departureTime}
+                          travelMinutes={travelMinutes}
+                          nowServiceMinutes={nowServiceMinutes}
+                          isBestPick={isBest}
+                        />
+
+                        {/* Panel Komentar Fokus Per Jadwal KA */}
+                        {isCommentsOpen && (
+                          <TrainComments
+                            trainNumber={item.trainNumber}
+                            relation={item.relation}
+                            line={item.line}
+                            stationCode={fromStation}
+                            initialQuota={commentQuota}
+                            onSyncMeta={handleSyncCommentMeta}
+                          />
+                        )}
+
+                        {/* Daftar Stasiun Singgah */}
+                        {isStopsExpanded &&
+                          item.stops &&
+                          item.stops.length > 0 && (
+                            <div className="mt-3 border-t border-[var(--border-soft)] pt-3">
+                              <div className="flex flex-wrap gap-1.5">
+                                {item.stops.map((stop, sIdx) => {
+                                  const isSelected =
+                                    stop.stationCode === fromStation ||
+                                    stop.stationCode === toStation;
+                                  return (
+                                    <span
+                                      key={`${stop.stationCode}-${sIdx}`}
+                                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
+                                        isSelected
+                                          ? "border-[var(--accent-primary)] bg-[var(--accent-primary)]/10 font-bold text-[var(--text-primary)]"
+                                          : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)]"
+                                      }`}
+                                    >
+                                      <span>
+                                        {STATION_MAP[stop.stationCode] ??
+                                          stop.stationCode}
+                                      </span>
+                                      <span className="font-mono font-semibold">
+                                        {stop.departureTime.replace(".", ":")}
+                                      </span>
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </>
+        )}
 
         {/* Footer GAPEKA 2026 */}
         <footer className="border-t border-[var(--border-soft)] pt-4 pb-6 text-center text-[11px] text-[var(--text-secondary)]">
