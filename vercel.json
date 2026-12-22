@@ -1,5 +1,5 @@
-// vercel.json (Menjalankan cleanup setiap hari jam 03:00 WIB)
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
       "path": "/api/cron/cleanup",
