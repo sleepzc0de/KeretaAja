@@ -1,11 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowRightLeft,
   Calendar,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -16,16 +25,18 @@ import {
   Plane,
   Repeat,
   Search,
+  Sparkles,
   Sun,
   Train,
+  X,
 } from "lucide-react";
 import {
-  BANDARA_QUICK_STATIONS,
   BANDARA_STATION_MAP,
   BANDARA_STATIONS,
   BANDARA_TRIPS,
   BandaraDirection,
   BandaraStationCode,
+  BandaraStationMeta,
   BandaraTrip,
   LOOP_COLORS,
 } from "@/lib/bandara-schedules";
@@ -47,12 +58,30 @@ type DayFilter = "ALL" | "WEEKDAY" | "WEEKEND";
 
 interface MatchedBandaraSchedule {
   trip: BandaraTrip;
+  fromIdx: number;
+  toIdx: number;
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number | null;
   activeSegmentLabel: string;
   passesDuriSwitchback: boolean;
+  isBogorService: boolean;
 }
+
+const CORRIDOR_ORDER: readonly BandaraStationCode[] = [
+  "BOO",
+  "DPB",
+  "MRI",
+  "SUDB",
+  "DU",
+  "RW",
+  "BPR",
+  "BST",
+];
+
+const ORDERED_STATIONS: readonly BandaraStationMeta[] = CORRIDOR_ORDER.map(
+  (code) => BANDARA_STATION_MAP[code]
+);
 
 function formatWibClock(date: Date): string {
   return new Intl.DateTimeFormat("id-ID", {
@@ -89,9 +118,308 @@ function matchesDayFilter(notes: string | null, dayFilter: DayFilter): boolean {
   return true;
 }
 
-function stationDisplayName(code: BandaraStationCode): string {
-  const meta = BANDARA_STATION_MAP[code];
-  return meta.alias ? `${meta.name} (${meta.alias})` : meta.name;
+function formatCountdownBadge(
+  departureTime: string,
+  nowServiceMinutes: number | null
+): { label: string; tone: "now" | "soon" | "later" | "passed" } | null {
+  if (nowServiceMinutes === null) return null;
+  const depMin = parseTimeToServiceMinutes(departureTime);
+  if (depMin === null) return null;
+
+  const diff = depMin - nowServiceMinutes;
+  if (diff < -1) return { label: "Sudah lewat", tone: "passed" };
+  if (diff <= 1) return { label: "Segera berangkat", tone: "now" };
+  if (diff < 60) {
+    return {
+      label: `${diff} mnt lagi`,
+      tone: diff <= 20 ? "soon" : "later",
+    };
+  }
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  return {
+    label: m > 0 ? `${h}j ${m}m lagi` : `${h} jam lagi`,
+    tone: "later",
+  };
+}
+
+interface BandaraStationComboboxProps {
+  id: string;
+  label: string;
+  value: BandaraStationCode | "";
+  onChange: (code: BandaraStationCode | "") => void;
+  excludeCode?: BandaraStationCode | "";
+  placeholder: string;
+  optional?: boolean;
+}
+
+function BandaraStationCombobox({
+  id,
+  label,
+  value,
+  onChange,
+  excludeCode,
+  placeholder,
+  optional = false,
+}: BandaraStationComboboxProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedMeta = value ? BANDARA_STATION_MAP[value] : null;
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return ORDERED_STATIONS.filter((st) => {
+      if (excludeCode && st.code === excludeCode) return false;
+      if (!q) return true;
+      const searchable = [st.name, st.code, st.alias ?? ""]
+        .join(" ")
+        .toLowerCase();
+      return searchable.includes(q);
+    });
+  }, [query, excludeCode]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query, isOpen]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setIsOpen(false);
+        setQuery("");
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const selectOption = (code: BandaraStationCode | "") => {
+    onChange(code);
+    setIsOpen(false);
+    setQuery("");
+    inputRef.current?.blur();
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!isOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      setIsOpen(true);
+      return;
+    }
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setIsOpen(false);
+      setQuery("");
+      inputRef.current?.blur();
+      return;
+    }
+
+    if (!isOpen) return;
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (filteredOptions.length > 0) {
+        setActiveIndex((prev) => (prev + 1) % filteredOptions.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (filteredOptions.length > 0) {
+        setActiveIndex(
+          (prev) => (prev - 1 + filteredOptions.length) % filteredOptions.length
+        );
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = filteredOptions[activeIndex];
+      if (target) {
+        selectOption(target.code);
+      }
+    }
+  };
+
+  const displayLabel = selectedMeta
+    ? `${selectedMeta.name}${selectedMeta.alias ? ` (${selectedMeta.alias})` : ""} — ${selectedMeta.code}`
+    : "";
+
+  return (
+    <div ref={containerRef} className="relative">
+      <label
+        htmlFor={id}
+        className="mb-1.5 flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]"
+      >
+        <span>{label}</span>
+        {optional && (
+          <span className="text-[10px] font-medium opacity-75">Opsional</span>
+        )}
+      </label>
+
+      <div className="relative flex items-center">
+        <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-controls={`${id}-listbox`}
+          aria-autocomplete="list"
+          autoComplete="off"
+          value={isOpen ? query : displayLabel}
+          placeholder={
+            isOpen && selectedMeta
+              ? `Terpilih: ${selectedMeta.name} — ketik untuk ganti...`
+              : placeholder
+          }
+          onFocus={() => {
+            setIsOpen(true);
+            setQuery("");
+          }}
+          onChange={(e) => {
+            if (!isOpen) setIsOpen(true);
+            setQuery(e.target.value);
+          }}
+          onKeyDown={handleKeyDown}
+          className={`h-11 w-full rounded-xl border bg-[var(--bg-main)] pr-16 pl-9 text-xs font-semibold text-[var(--text-primary)] placeholder:font-normal placeholder:text-[var(--text-secondary)] transition focus:outline-none ${
+            isOpen
+              ? "border-sky-500 ring-2 ring-sky-500/20"
+              : "border-[var(--border-soft)] hover:border-sky-500/50"
+          }`}
+        />
+
+        <div className="absolute right-2 flex items-center gap-0.5">
+          {value && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                onChange("");
+                setQuery("");
+                setIsOpen(true);
+                inputRef.current?.focus();
+              }}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+              aria-label={`Hapus pilihan ${label}`}
+              title="Hapus pilihan"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (isOpen) {
+                setIsOpen(false);
+                setQuery("");
+              } else {
+                setIsOpen(true);
+                setQuery("");
+                inputRef.current?.focus();
+              }
+            }}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+            aria-label={`Buka daftar ${label}`}
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${
+                isOpen ? "rotate-180 text-sky-500" : ""
+              }`}
+            />
+          </button>
+        </div>
+      </div>
+
+      {isOpen && (
+        <div
+          id={`${id}-listbox`}
+          role="listbox"
+          className="absolute z-40 mt-1.5 max-h-72 w-full overflow-y-auto rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+        >
+          {optional && !query.trim() && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={value === ""}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => selectOption("")}
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition cursor-pointer ${
+                value === ""
+                  ? "bg-sky-500/12 font-bold text-sky-700 dark:text-sky-300"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <span>Semua stasiun tujuan</span>
+              {value === "" && <Check className="h-3.5 w-3.5" />}
+            </button>
+          )}
+
+          {filteredOptions.length === 0 ? (
+            <div className="px-3 py-5 text-center text-xs text-[var(--text-secondary)]">
+              Stasiun &ldquo;{query}&rdquo; tidak ditemukan di jalur KA Bandara.
+            </div>
+          ) : (
+            filteredOptions.map((st, idx) => {
+              const isSelected = st.code === value;
+              const isHighlighted = idx === activeIndex;
+              return (
+                <button
+                  key={st.code}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => selectOption(st.code)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition cursor-pointer ${
+                    isSelected
+                      ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                      : isHighlighted
+                        ? "bg-[var(--bg-main)] text-[var(--text-primary)]"
+                        : "text-[var(--text-primary)] hover:bg-[var(--bg-main)]"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-bold">
+                        {st.name}
+                      </span>
+                      {st.code === "BST" && (
+                        <Plane className="h-3 w-3 shrink-0 text-sky-500" />
+                      )}
+                    </div>
+                    {st.alias && (
+                      <p className="truncate text-[10px] text-[var(--text-secondary)]">
+                        {st.alias}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--text-secondary)]">
+                      {st.code}
+                    </span>
+                    {isSelected && (
+                      <Check className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    )}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function BandaraApp() {
@@ -100,6 +428,7 @@ export default function BandaraApp() {
   const [directionFilter, setDirectionFilter] =
     useState<DirectionFilter>("ALL");
   const [dayFilter, setDayFilter] = useState<DayFilter>("ALL");
+  const [onlyBogorService, setOnlyBogorService] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [onlyUpcoming, setOnlyUpcoming] = useState<boolean>(true);
 
@@ -159,7 +488,7 @@ export default function BandaraApp() {
         setCommentQuota(data.quota);
       }
     } catch {
-      // Abaikan error sementara
+      // Abaikan error polling sementara
     }
   }, []);
 
@@ -199,12 +528,41 @@ export default function BandaraApp() {
     setExpandedTripId(null);
   };
 
+  const handleCorridorClick = (code: BandaraStationCode) => {
+    if (!fromStation) {
+      handleFromStationChange(code);
+      return;
+    }
+    if (code === fromStation) {
+      handleFromStationChange("");
+      return;
+    }
+    if (code === toStation) {
+      setToStation("");
+      return;
+    }
+    setToStation(code);
+    setDirectionFilter("ALL");
+  };
+
   const handleSwapStations = () => {
     if (!fromStation || !toStation) return;
     const prevFrom = fromStation;
     setFromStation(toStation);
     setToStation(prevFrom);
     setDirectionFilter("ALL");
+    setOpenCommentKey(null);
+    setExpandedTripId(null);
+  };
+
+  const applyPresetRoute = (
+    from: BandaraStationCode,
+    to: BandaraStationCode
+  ) => {
+    setFromStation(from);
+    setToStation(to);
+    setDirectionFilter("ALL");
+    setOnlyBogorService(false);
     setOpenCommentKey(null);
     setExpandedTripId(null);
   };
@@ -219,8 +577,6 @@ export default function BandaraApp() {
         (s) => s.stationCode === fromStation
       );
       if (fromIdx === -1) continue;
-
-      // Jangan tampilkan kereta jika stasiun asal adalah stasiun terakhirnya
       if (fromIdx >= trip.stops.length - 1) continue;
 
       let toIdx = trip.stops.length - 1;
@@ -245,8 +601,7 @@ export default function BandaraApp() {
           : null;
 
       const duIdx = trip.stops.findIndex((s) => s.stationCode === "DU");
-      const passesDuriSwitchback =
-        duIdx > fromIdx && duIdx < toIdx;
+      const passesDuriSwitchback = duIdx > fromIdx && duIdx < toIdx;
 
       const activeSegmentLabel =
         duIdx !== -1 && fromIdx >= duIdx
@@ -255,13 +610,18 @@ export default function BandaraApp() {
             ? `KA ${trip.firstTrainNumber}`
             : `KA ${trip.firstTrainNumber} / ${trip.secondTrainNumber}`;
 
+      const isBogorService = trip.stops.some((s) => s.stationCode === "BOO");
+
       results.push({
         trip,
+        fromIdx,
+        toIdx,
         departureTime,
         arrivalTime,
         durationMinutes,
         activeSegmentLabel,
         passesDuriSwitchback,
+        isBogorService,
       });
     }
 
@@ -280,6 +640,11 @@ export default function BandaraApp() {
     return Array.from(dirs);
   }, [matchedSchedules]);
 
+  const hasBogorTripsInResult = useMemo(
+    () => matchedSchedules.some((item) => item.isBogorService),
+    [matchedSchedules]
+  );
+
   const filteredSchedules = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -288,6 +653,10 @@ export default function BandaraApp() {
         directionFilter !== "ALL" &&
         item.trip.direction !== directionFilter
       ) {
+        return false;
+      }
+
+      if (onlyBogorService && !item.isBogorService) {
         return false;
       }
 
@@ -322,6 +691,7 @@ export default function BandaraApp() {
   }, [
     matchedSchedules,
     directionFilter,
+    onlyBogorService,
     dayFilter,
     searchQuery,
     onlyUpcoming,
@@ -340,6 +710,11 @@ export default function BandaraApp() {
   const bestItem =
     bestDepartureIndex >= 0 ? filteredSchedules[bestDepartureIndex] : null;
 
+  const fromOrderIdx = fromStation
+    ? CORRIDOR_ORDER.indexOf(fromStation)
+    : -1;
+  const toOrderIdx = toStation ? CORRIDOR_ORDER.indexOf(toStation) : -1;
+
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
       {/* Sticky Header */}
@@ -348,14 +723,14 @@ export default function BandaraApp() {
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               href="/"
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-sky-500 hover:text-[var(--text-primary)]"
               title="Kembali ke beranda"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Beranda</span>
             </Link>
 
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white shadow-xs">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-xs">
               <Plane className="h-5 w-5" />
             </div>
 
@@ -364,8 +739,7 @@ export default function BandaraApp() {
                 Jadwal KA Bandara Soekarno-Hatta
               </h1>
               <p className="truncate text-[11px] text-[var(--text-secondary)]">
-                Commuter Line Basoetta • Bogor / Manggarai – BNI City – Duri –
-                Bandara Soetta
+                Commuter Line Basoetta • GAPEKA 2026 • 70 Perjalanan Terusan
               </p>
             </div>
           </div>
@@ -373,7 +747,7 @@ export default function BandaraApp() {
           <div className="flex shrink-0 items-center gap-2">
             <Link
               href="/krl"
-              className="hidden items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)] sm:inline-flex"
+              className="hidden items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-sky-500 hover:text-[var(--text-primary)] sm:inline-flex"
             >
               <Train className="h-3.5 w-3.5" />
               <span>KRL Reguler</span>
@@ -391,7 +765,7 @@ export default function BandaraApp() {
             <button
               type="button"
               onClick={toggleTheme}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] cursor-pointer"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition hover:border-sky-500 cursor-pointer"
               aria-label="Ubah tema terang atau gelap"
               title="Ubah tema"
             >
@@ -406,135 +780,186 @@ export default function BandaraApp() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
-        {/* Info Operasional KA Bandara */}
-        <section className="flex items-start gap-2.5 rounded-2xl border border-sky-500/25 bg-sky-500/10 px-4 py-3 text-xs text-[var(--text-primary)]">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-          <p className="leading-relaxed text-[var(--text-secondary)]">
-            <strong className="text-[var(--text-primary)]">
-              Rangkaian Terusan via Duri:
-            </strong>{" "}
-            KA Bandara berhenti 3 menit di Stasiun Duri untuk berbalik arah
-            (perubahan nomor KA ganjil/genap). Penumpang{" "}
-            <strong className="text-[var(--text-primary)]">
-              tidak perlu turun atau pindah kereta
-            </strong>
-            . Melayani 6 jadwal langsung dari/ke{" "}
-            <strong className="text-[var(--text-primary)]">
-              Bogor &amp; Depok Baru
-            </strong>
-            .
-          </p>
-        </section>
-
-        {/* Panel Pencarian Stasiun & Filter */}
+        {/* Panel Pencarian Stasiun (Searchable) + Peta Jalur Interaktif */}
         <section className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 shadow-xs sm:p-5">
           <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
-            <div>
-              <label
-                htmlFor="bandara-from"
-                className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]"
-              >
-                Stasiun Keberangkatan
-              </label>
-              <select
-                id="bandara-from"
-                value={fromStation}
-                onChange={(e) =>
-                  handleFromStationChange(
-                    e.target.value as BandaraStationCode | ""
-                  )
-                }
-                className="h-10 w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              >
-                <option value="">Pilih stasiun keberangkatan...</option>
-                {BANDARA_STATIONS.map((st) => (
-                  <option key={st.code} value={st.code}>
-                    {stationDisplayName(st.code)} ({st.code})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <BandaraStationCombobox
+              id="bandara-from-input"
+              label="Stasiun Keberangkatan"
+              value={fromStation}
+              onChange={handleFromStationChange}
+              placeholder="Ketik stasiun (cth: Manggarai, BNI City, BST)..."
+            />
 
             <button
               type="button"
               onClick={handleSwapStations}
               disabled={!fromStation || !toStation}
-              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--accent-primary)] disabled:cursor-not-allowed disabled:opacity-45 md:w-10 md:px-0 cursor-pointer"
+              className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-sky-500 hover:text-sky-600 disabled:cursor-not-allowed disabled:opacity-45 md:w-11 md:px-0 cursor-pointer"
               title="Tukar stasiun asal & tujuan"
               aria-label="Tukar stasiun asal dan tujuan"
             >
               <ArrowRightLeft className="h-4 w-4" />
-              <span className="md:hidden">Tukar Stasiun</span>
+              <span className="md:hidden">Tukar Asal &amp; Tujuan</span>
             </button>
 
-            <div>
-              <label
-                htmlFor="bandara-to"
-                className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]"
-              >
-                Stasiun Tujuan (Opsional)
-              </label>
-              <select
-                id="bandara-to"
-                value={toStation}
-                onChange={(e) =>
-                  setToStation(e.target.value as BandaraStationCode | "")
-                }
-                className="h-10 w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-primary)] focus:border-[var(--accent-primary)] focus:outline-none"
-              >
-                <option value="">Semua tujuan</option>
-                {BANDARA_STATIONS.filter((st) => st.code !== fromStation).map(
-                  (st) => (
-                    <option key={st.code} value={st.code}>
-                      {stationDisplayName(st.code)} ({st.code})
-                    </option>
-                  )
-                )}
-              </select>
+            <BandaraStationCombobox
+              id="bandara-to-input"
+              label="Stasiun Tujuan"
+              value={toStation}
+              onChange={(code) => {
+                setToStation(code);
+                setDirectionFilter("ALL");
+                setOpenCommentKey(null);
+              }}
+              excludeCode={fromStation}
+              optional
+              placeholder="Ketik tujuan atau biarkan kosong (semua)..."
+            />
+          </div>
+
+          {/* Peta Koridor 8 Stasiun Interaktif */}
+          <div className="mt-4 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)]/75 p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                Jalur KA Bandara (klik stasiun untuk pilih{" "}
+                {!fromStation ? "asal" : !toStation ? "tujuan" : "ubah tujuan"}
+                ):
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400">
+                <Repeat className="h-3 w-3" />
+                Duri (DU) = balik arah 3 mnt tanpa turun
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-1">
+              {ORDERED_STATIONS.map((st, idx) => {
+                const isOrigin = st.code === fromStation;
+                const isDest = st.code === toStation;
+                const isBetween =
+                  fromOrderIdx !== -1 &&
+                  toOrderIdx !== -1 &&
+                  idx > Math.min(fromOrderIdx, toOrderIdx) &&
+                  idx < Math.max(fromOrderIdx, toOrderIdx);
+
+                return (
+                  <div
+                    key={st.code}
+                    className="flex shrink-0 items-center gap-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleCorridorClick(st.code)}
+                      className={`group flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        isOrigin
+                          ? "border-sky-600 bg-sky-600 text-white shadow-xs"
+                          : isDest
+                            ? "border-emerald-600 bg-emerald-600 text-white shadow-xs"
+                            : isBetween
+                              ? "border-sky-500/40 bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                              : "border-[var(--border-soft)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-sky-500/60 hover:text-[var(--text-primary)]"
+                      }`}
+                      title={`${st.name}${st.alias ? ` (${st.alias})` : ""}`}
+                    >
+                      <span className="font-mono text-[10px] font-bold">
+                        {st.code}
+                      </span>
+                      <span className="hidden sm:inline">
+                        {st.code === "BST" ? "Bandara" : st.name}
+                      </span>
+                      {st.code === "DU" && (
+                        <Repeat className="h-2.5 w-2.5 opacity-80" />
+                      )}
+                      {st.code === "BST" && (
+                        <Plane className="h-2.5 w-2.5 opacity-90" />
+                      )}
+                    </button>
+
+                    {idx < ORDERED_STATIONS.length - 1 && (
+                      <span
+                        className={`h-0.5 w-2.5 rounded-full ${
+                          fromOrderIdx !== -1 &&
+                          toOrderIdx !== -1 &&
+                          idx >= Math.min(fromOrderIdx, toOrderIdx) &&
+                          idx < Math.max(fromOrderIdx, toOrderIdx)
+                            ? "bg-sky-500"
+                            : "bg-[var(--border-soft)]"
+                        }`}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          {fromStation && availableDirections.length > 1 && (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[11px] font-semibold text-[var(--text-secondary)]">
-                Arah:
-              </span>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("ALL")}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  directionFilter === "ALL"
-                    ? "bg-sky-600 text-white"
-                    : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Semua Arah
-              </button>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("KE_BANDARA")}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  directionFilter === "KE_BANDARA"
-                    ? "bg-sky-600 text-white"
-                    : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Ke Bandara Soekarno-Hatta
-              </button>
-              <button
-                type="button"
-                onClick={() => setDirectionFilter("DARI_BANDARA")}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  directionFilter === "DARI_BANDARA"
-                    ? "bg-sky-600 text-white"
-                    : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                Ke Manggarai / Bogor
-              </button>
-            </div>
-          )}
+          {/* Filter Arah & Khusus Bogor */}
+          {fromStation &&
+            (availableDirections.length > 1 || hasBogorTripsInResult) && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                {availableDirections.length > 1 && (
+                  <>
+                    <span className="mr-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Arah:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDirectionFilter("ALL")}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        directionFilter === "ALL"
+                          ? "bg-sky-600 text-white"
+                          : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Semua Arah
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDirectionFilter("KE_BANDARA")}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        directionFilter === "KE_BANDARA"
+                          ? "bg-sky-600 text-white"
+                          : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Ke Bandara Soetta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDirectionFilter("DARI_BANDARA")}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        directionFilter === "DARI_BANDARA"
+                          ? "bg-sky-600 text-white"
+                          : "border border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Ke Manggarai / Bogor
+                    </button>
+                  </>
+                )}
 
+                {hasBogorTripsInResult &&
+                  fromStation !== "BOO" &&
+                  fromStation !== "DPB" &&
+                  toStation !== "BOO" &&
+                  toStation !== "DPB" && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyBogorService((prev) => !prev)}
+                      className={`ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        onlyBogorService
+                          ? "border-purple-500 bg-purple-600 text-white"
+                          : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)] hover:border-purple-500/50 hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Rute Bogor Saja</span>
+                    </button>
+                  )}
+              </div>
+            )}
+
+          {/* Bar Pencarian No. KA + Filter Hari & Jam */}
           {fromStation && (
             <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[var(--border-soft)] pt-3.5 lg:flex-row lg:items-center lg:justify-between">
               <div className="relative flex-1 lg:max-w-xs">
@@ -543,9 +968,19 @@ export default function BandaraApp() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari No. KA (801), Loop (L1), Bogor..."
-                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] py-2 pr-3 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-[var(--accent-primary)] focus:outline-none"
+                  placeholder="Filter No. KA (801), Loop (L1), Bogor..."
+                  className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] py-2 pr-8 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-sky-500 focus:outline-none"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    aria-label="Hapus filter pencarian"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -604,71 +1039,94 @@ export default function BandaraApp() {
 
         {/* Tampilan Awal sebelum Stasiun Dipilih */}
         {!fromStation ? (
-          <section className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] px-5 py-10 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
-              <MapPin className="h-6 w-6" />
-            </div>
-            <h2 className="mt-3 text-sm font-bold text-[var(--text-primary)] sm:text-base">
-              Pilih Stasiun Keberangkatan KA Bandara
-            </h2>
-            <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-              Jadwal Commuter Line Basoetta tersedia setiap 30 menit (04.52 –
-              23.43 WIB) menuju maupun dari Bandara Internasional
-              Soekarno-Hatta.
-            </p>
-
-            <div className="mt-5">
-              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                Pilih cepat stasiun keberangkatan:
+          <section className="space-y-4">
+            <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] px-5 py-8 text-center sm:py-10">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                <MapPin className="h-6 w-6" />
+              </div>
+              <h2 className="mt-3 text-sm font-bold text-[var(--text-primary)] sm:text-base">
+                Ketik atau Pilih Rute Populer KA Bandara
+              </h2>
+              <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
+                Jadwal keberangkatan tersedia setiap 30 menit (04.52 – 23.43
+                WIB) dengan rangkaian seri EA203 (6 kereta). Klik rute populer
+                di bawah atau ketik stasiun asal pada kolom pencarian di atas.
               </p>
-              <div className="mt-2.5 flex flex-wrap justify-center gap-2">
-                {BANDARA_QUICK_STATIONS.map((code) => (
+
+              {/* Kartu Rute Populer */}
+              <div className="mx-auto mt-6 grid max-w-3xl grid-cols-1 gap-2.5 text-left sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  {
+                    from: "MRI" as BandaraStationCode,
+                    to: "BST" as BandaraStationCode,
+                    title: "Manggarai → Bandara",
+                    meta: "~46 mnt • Tiap 30 mnt",
+                  },
+                  {
+                    from: "SUDB" as BandaraStationCode,
+                    to: "BST" as BandaraStationCode,
+                    title: "BNI City → Bandara",
+                    meta: "~39 mnt • Pusat Sudirman",
+                  },
+                  {
+                    from: "BST" as BandaraStationCode,
+                    to: "MRI" as BandaraStationCode,
+                    title: "Bandara → Manggarai",
+                    meta: "~46 mnt • 05.57 – 22.57",
+                  },
+                  {
+                    from: "BST" as BandaraStationCode,
+                    to: "SUDB" as BandaraStationCode,
+                    title: "Bandara → BNI City",
+                    meta: "~40 mnt • Akses MRT/LRT",
+                  },
+                  {
+                    from: "BOO" as BandaraStationCode,
+                    to: "BST" as BandaraStationCode,
+                    title: "Bogor → Bandara",
+                    meta: "~1j 54m • 3 jadwal langsung",
+                  },
+                  {
+                    from: "BPR" as BandaraStationCode,
+                    to: "BST" as BandaraStationCode,
+                    title: "Batuceper → Bandara",
+                    meta: "~11 mnt • Akses Tangerang",
+                  },
+                ].map((preset) => (
                   <button
-                    key={code}
+                    key={`${preset.from}-${preset.to}`}
                     type="button"
-                    onClick={() => handleFromStationChange(code)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-sky-500 hover:text-sky-600 dark:hover:text-sky-400 cursor-pointer"
+                    onClick={() => applyPresetRoute(preset.from, preset.to)}
+                    className="group flex items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-3 transition hover:border-sky-500 hover:bg-sky-500/8 cursor-pointer"
                   >
-                    <span>{BANDARA_STATION_MAP[code].name}</span>
-                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">
-                      {code}
-                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-bold text-[var(--text-primary)] group-hover:text-sky-600 dark:group-hover:text-sky-400">
+                        {preset.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                        {preset.meta}
+                      </p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)] transition-transform group-hover:translate-x-0.5 group-hover:text-sky-500" />
                   </button>
                 ))}
               </div>
             </div>
 
-            <div className="mt-6 flex flex-wrap justify-center gap-2 border-t border-[var(--border-soft)] pt-5">
-              <button
-                type="button"
-                onClick={() => {
-                  setFromStation("MRI");
-                  setToStation("BST");
-                }}
-                className="rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-sky-700 cursor-pointer"
-              >
-                Manggarai → Bandara Soetta (~46 mnt)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFromStation("SUDB");
-                  setToStation("BST");
-                }}
-                className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-semibold text-sky-700 transition hover:bg-sky-500/20 dark:text-sky-300 cursor-pointer"
-              >
-                BNI City (SUDB) → Bandara (~39 mnt)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFromStation("BST");
-                  setToStation("MRI");
-                }}
-                className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] transition hover:border-sky-500 cursor-pointer"
-              >
-                Bandara Soetta → Manggarai (~46 mnt)
-              </button>
+            {/* Info Ringkas Operasional */}
+            <div className="flex items-start gap-2.5 rounded-2xl border border-sky-500/25 bg-sky-500/10 px-4 py-3 text-xs">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <p className="leading-relaxed text-[var(--text-secondary)]">
+                <strong className="text-[var(--text-primary)]">
+                  Info Balik Arah di Duri:
+                </strong>{" "}
+                Kereta berhenti 3 menit di Stasiun Duri (DU) untuk ganti arah
+                dan nomor KA (ganjil ↔ genap). Penumpang{" "}
+                <strong className="text-[var(--text-primary)]">
+                  tetap duduk di kereta yang sama
+                </strong>{" "}
+                tanpa perlu turun atau pindah peron.
+              </p>
             </div>
           </section>
         ) : (
@@ -696,17 +1154,18 @@ export default function BandaraApp() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-bold text-[var(--text-primary)] sm:text-base">
-                    KA Bandara dari {BANDARA_STATION_MAP[fromStation].name}
+                    {BANDARA_STATION_MAP[fromStation].name}
                     {toStation
                       ? ` → ${BANDARA_STATION_MAP[toStation].name}`
-                      : ""}
+                      : " — Semua Tujuan"}
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Menampilkan {filteredSchedules.length} perjalanan
+                    Menampilkan <strong>{filteredSchedules.length}</strong>{" "}
+                    perjalanan
                     {onlyUpcoming
-                      ? " mulai sekarang (WIB)"
+                      ? " akan datang (WIB)"
                       : " (sehari penuh)"}{" "}
-                    • Sarana EA203 (6 kereta)
+                    • Sarana EA203 (6 SF)
                   </p>
                 </div>
 
@@ -727,7 +1186,7 @@ export default function BandaraApp() {
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
                     {onlyUpcoming
                       ? "Jam keberangkatan hari ini sudah lewat atau terfilter. Coba tampilkan semua jam."
-                      : "Periksa kombinasi stasiun asal/tujuan atau ubah filter hari/arah."}
+                      : "Periksa kombinasi stasiun asal/tujuan atau reset filter di bawah."}
                   </p>
                   <div className="mt-3 flex flex-wrap justify-center gap-2">
                     {onlyUpcoming && (
@@ -745,7 +1204,16 @@ export default function BandaraApp() {
                         onClick={() => setDayFilter("ALL")}
                         className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-sky-500 cursor-pointer"
                       >
-                        Tampilkan Semua Hari
+                        Semua Hari (Kerja &amp; Libur)
+                      </button>
+                    )}
+                    {onlyBogorService && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyBogorService(false)}
+                        className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-sky-500 cursor-pointer"
+                      >
+                        Matikan Filter Bogor
                       </button>
                     )}
                   </div>
@@ -760,6 +1228,11 @@ export default function BandaraApp() {
                     const isCommentsOpen = openCommentKey === rowKey;
                     const activeCommentsCount =
                       commentCounts[trip.trainNumber] ?? 0;
+                    const countdown = formatCountdownBadge(
+                      item.departureTime,
+                      nowServiceMinutes
+                    );
+                    const destStopCode = trip.stops[item.toIdx].stationCode;
 
                     return (
                       <article
@@ -770,70 +1243,45 @@ export default function BandaraApp() {
                             : "border-[var(--border-soft)] hover:border-sky-500/50"
                         }`}
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="flex items-start gap-3.5">
-                            <div className="shrink-0 text-center">
-                              <p className="font-mono text-xl font-extrabold tracking-tight text-[var(--text-primary)] sm:text-2xl">
-                                {item.departureTime}
-                              </p>
-                              <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-                                tiba {item.arrivalTime}
-                              </p>
-                              {item.durationMinutes !== null && (
-                                <p className="mt-0.5 rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                                  ~{formatDurationLabel(item.durationMinutes)}
-                                </p>
-                              )}
-                            </div>
-
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                  <Plane className="h-2.5 w-2.5" />
-                                  KA Bandara
-                                </span>
-                                <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
-                                  {item.activeSegmentLabel}
-                                </span>
-                                <span
-                                  className="rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
-                                  style={{
-                                    backgroundColor: LOOP_COLORS[trip.loopCode],
-                                  }}
-                                  title="Nomor Loop (warna sama = rangkaian sama)"
-                                >
-                                  {trip.loopCode}
-                                </span>
-                                <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                                  {trip.trainSeries} • {trip.carCount} SF
-                                </span>
-                              </div>
-
-                              <p className="mt-1.5 text-sm font-bold text-[var(--text-primary)]">
-                                {trip.relation}
-                              </p>
-
-                              <p className="text-xs text-[var(--text-secondary)]">
-                                {item.passesDuriSwitchback ? (
-                                  <span className="inline-flex items-center gap-1">
-                                    <Repeat className="h-3 w-3 text-sky-600 dark:text-sky-400" />
-                                    Berbalik arah di Duri (tetap di rangkaian,
-                                    KA {trip.firstTrainNumber} →{" "}
-                                    {trip.secondTrainNumber})
-                                  </span>
-                                ) : trip.direction === "KE_BANDARA" ? (
-                                  "Arah Bandara Soekarno-Hatta (BST)"
-                                ) : (
-                                  "Arah Manggarai / Bogor"
-                                )}
-                              </p>
-
-                              {trip.notes && (
-                                <p className="mt-1 inline-block rounded-md bg-[var(--status-warn-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
-                                  Catatan: {trip.notes} (Hanya Hari Kerja)
-                                </p>
-                              )}
-                            </div>
+                        {/* Baris Atas: Lencana KA + Tombol Aksi */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                              <Plane className="h-2.5 w-2.5" />
+                              KA Bandara
+                            </span>
+                            <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                              {item.activeSegmentLabel}
+                            </span>
+                            <span
+                              className="rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold text-white"
+                              style={{
+                                backgroundColor: LOOP_COLORS[trip.loopCode],
+                              }}
+                              title="Nomor Loop (warna sama = rangkaian sama)"
+                            >
+                              {trip.loopCode}
+                            </span>
+                            {item.isBogorService && (
+                              <span className="rounded-md bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300">
+                                Langsung Bogor
+                              </span>
+                            )}
+                            {countdown && (
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  countdown.tone === "now"
+                                    ? "bg-emerald-500 text-white"
+                                    : countdown.tone === "soon"
+                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                      : countdown.tone === "passed"
+                                        ? "bg-[var(--bg-main)] text-[var(--text-secondary)]"
+                                        : "bg-sky-500/12 text-sky-700 dark:text-sky-300"
+                                }`}
+                              >
+                                {countdown.label}
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -857,7 +1305,7 @@ export default function BandaraApp() {
                               <span>Komen</span>
                               {activeCommentsCount > 0 && (
                                 <span
-                                  className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                                  className={`inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 font-mono text-[10px] font-bold ${
                                     isCommentsOpen
                                       ? "bg-white/25 text-white"
                                       : "bg-sky-600 text-white"
@@ -876,9 +1324,9 @@ export default function BandaraApp() {
                                 )
                               }
                               aria-expanded={isStopsExpanded}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)] cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-soft)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-sky-500/50 hover:text-[var(--text-primary)] cursor-pointer"
                             >
-                              <span>{trip.stops.length} stasiun</span>
+                              <span>Rute ({trip.stops.length})</span>
                               {isStopsExpanded ? (
                                 <ChevronUp className="h-3.5 w-3.5" />
                               ) : (
@@ -887,6 +1335,68 @@ export default function BandaraApp() {
                             </button>
                           </div>
                         </div>
+
+                        {/* Baris Utama: Visual Jam Berangkat ── Durasi ──▶ Jam Tiba */}
+                        <div className="mt-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-1 items-center gap-3">
+                            <div>
+                              <p className="font-mono text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+                                {item.departureTime}
+                              </p>
+                              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                {BANDARA_STATION_MAP[fromStation].name} (
+                                {fromStation})
+                              </p>
+                            </div>
+
+                            <div className="flex flex-1 flex-col items-center px-1">
+                              {item.durationMinutes !== null && (
+                                <span className="mb-1 rounded-full bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                  {formatDurationLabel(item.durationMinutes)}
+                                </span>
+                              )}
+                              <div className="flex w-full items-center">
+                                <span className="h-2 w-2 rounded-full bg-sky-500" />
+                                <span className="h-0.5 flex-1 bg-gradient-to-r from-sky-500 to-emerald-500" />
+                                <ArrowRight className="h-3.5 w-3.5 -ml-1 text-emerald-500" />
+                              </div>
+                              <span className="mt-1 text-center text-[10px] text-[var(--text-secondary)]">
+                                {item.passesDuriSwitchback
+                                  ? "Via Duri (balik arah 3 mnt)"
+                                  : `${item.toIdx - item.fromIdx} segmen langsung`}
+                              </span>
+                            </div>
+
+                            <div className="text-right">
+                              <p className="font-mono text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+                                {item.arrivalTime}
+                              </p>
+                              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                                {BANDARA_STATION_MAP[destStopCode].name} (
+                                {destStopCode})
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Relasi & Catatan */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                          <span>
+                            Relasi lengkap:{" "}
+                            <strong className="font-semibold text-[var(--text-primary)]">
+                              {trip.relation}
+                            </strong>
+                          </span>
+                          <span className="text-[11px]">
+                            {trip.trainSeries} • {trip.carCount} Kereta
+                          </span>
+                        </div>
+
+                        {trip.notes && (
+                          <p className="mt-2 inline-block rounded-md bg-[var(--status-warn-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-warn-text)]">
+                            Catatan: {trip.notes} (Hanya Hari Kerja)
+                          </p>
+                        )}
 
                         <DepartureRecommendationRow
                           departureTime={item.departureTime}
@@ -906,34 +1416,78 @@ export default function BandaraApp() {
                           />
                         )}
 
+                        {/* Timeline Stasiun Singgah */}
                         {isStopsExpanded && (
-                          <div className="mt-3 border-t border-[var(--border-soft)] pt-3">
-                            <div className="flex flex-wrap gap-1.5">
-                              {trip.stops.map((stop) => {
-                                const isSelected =
-                                  stop.stationCode === fromStation ||
-                                  stop.stationCode === toStation;
+                          <div className="mt-3.5 border-t border-[var(--border-soft)] pt-3.5">
+                            <p className="mb-2.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                              Detail Pemberhentian (KA {trip.firstTrainNumber} →{" "}
+                              {trip.secondTrainNumber}):
+                            </p>
+                            <ol className="space-y-1.5">
+                              {trip.stops.map((stop, sIdx) => {
+                                const isFrom = sIdx === item.fromIdx;
+                                const isTo = sIdx === item.toIdx;
+                                const isInJourney =
+                                  sIdx >= item.fromIdx && sIdx <= item.toIdx;
                                 const meta =
                                   BANDARA_STATION_MAP[stop.stationCode];
+
                                 return (
-                                  <span
+                                  <li
                                     key={`${trip.id}-${stop.stationCode}`}
-                                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] ${
-                                      isSelected
-                                        ? "border-sky-500 bg-sky-500/10 font-bold text-[var(--text-primary)]"
-                                        : "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-secondary)]"
+                                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                                      isFrom
+                                        ? "border-sky-500 bg-sky-500/12 font-bold text-[var(--text-primary)]"
+                                        : isTo
+                                          ? "border-emerald-500 bg-emerald-500/12 font-bold text-[var(--text-primary)]"
+                                          : isInJourney
+                                            ? "border-[var(--border-soft)] bg-[var(--bg-main)] text-[var(--text-primary)]"
+                                            : "border-transparent bg-[var(--bg-main)]/40 text-[var(--text-secondary)] opacity-60"
                                     }`}
                                   >
-                                    <span>{meta.name}</span>
-                                    <span className="font-mono font-semibold">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <span
+                                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                                          isFrom
+                                            ? "bg-sky-500"
+                                            : isTo
+                                              ? "bg-emerald-500"
+                                              : isInJourney
+                                                ? "bg-sky-400/70"
+                                                : "bg-[var(--border-soft)]"
+                                        }`}
+                                      />
+                                      <span className="truncate">
+                                        {meta.name}
+                                        {meta.alias ? ` (${meta.alias})` : ""}
+                                      </span>
+                                      {isFrom && (
+                                        <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                          Naik
+                                        </span>
+                                      )}
+                                      {isTo && (
+                                        <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                          Turun
+                                        </span>
+                                      )}
+                                      {stop.isSwitchback && (
+                                        <span className="hidden items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 sm:inline-flex">
+                                          <Repeat className="h-2.5 w-2.5" />
+                                          Balik arah 3 mnt
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <span className="shrink-0 font-mono text-[11px] font-bold">
                                       {stop.isSwitchback && stop.arrivalTime
-                                        ? `${stop.arrivalTime}→${stop.departureTime}`
+                                        ? `${stop.arrivalTime} → ${stop.departureTime}`
                                         : stop.departureTime}
                                     </span>
-                                  </span>
+                                  </li>
                                 );
                               })}
-                            </div>
+                            </ol>
                           </div>
                         )}
                       </article>
