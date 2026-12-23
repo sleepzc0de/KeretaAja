@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import DonateButton from "./DonateButton";
 
 interface TransportMode {
-  id: "krl" | "lrt" | "mrt" | "ka-bandara";
+  id: "krl" | "krl-jogja" | "lrt" | "mrt" | "ka-bandara";
   name: string;
   subtitle: string;
   routes: string;
@@ -20,19 +20,31 @@ interface TransportMode {
 const TRANSPORT_MODES: readonly TransportMode[] = [
   {
     id: "krl",
-    name: "KRL Commuter Line",
-    subtitle: "Jabodetabek • GAPEKA 2026",
+    name: "KRL Jabodetabek",
+    subtitle: "Commuter Line • GAPEKA 2026",
     routes: "Lin Cikarang, Bogor, Rangkasbitung, Tangerang & Tanjung Priok",
     href: "/krl",
-    ctaLabel: "Buka Jadwal KRL",
+    ctaLabel: "Buka Jadwal KRL Jabodetabek",
     ready: true,
     accentBg: "bg-sky-500/12",
     accentText: "text-sky-600 dark:text-sky-400",
     accentBorder: "border-sky-500/30",
   },
   {
+    id: "krl-jogja",
+    name: "KRL Yogyakarta",
+    subtitle: "Commuter Line Yogya–Solo • GAPEKA 2026",
+    routes: "Yogyakarta – Lempuyangan – Klaten – Solo Balapan – Palur (13 Stasiun)",
+    href: "/krl-jogja",
+    ctaLabel: "Buka Jadwal KRL Yogyakarta",
+    ready: true,
+    accentBg: "bg-rose-500/12",
+    accentText: "text-rose-600 dark:text-rose-400",
+    accentBorder: "border-rose-500/30",
+  },
+  {
     id: "ka-bandara",
-    name: "KA Bandara",
+    name: "KA Bandara Soetta",
     subtitle: "Commuter Line Basoetta • GAPEKA 2026",
     routes:
       "Bogor – Depok Baru – Manggarai – BNI City – Duri – Batuceper – Bandara Soetta",
@@ -158,10 +170,10 @@ export default function LandingHub() {
             </div>
             <div>
               <p className="text-sm font-bold leading-tight tracking-tight">
-                Jadwal Kereta Jabodetabek
+                Jadwal Kereta Perkotaan
               </p>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Informasi jadwal kereta perkotaan
+                Jabodetabek &amp; Yogyakarta–Solo
               </p>
             </div>
           </div>
@@ -213,26 +225,30 @@ export default function LandingHub() {
         <div className="max-w-2xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            GAPEKA 2026 • KRL &amp; KA Bandara Siap Diakses
+            GAPEKA 2026 • KRL Jabodetabek, KRL Yogyakarta &amp; KA Bandara Aktif
           </span>
           <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
             Mau cek jadwal kereta apa hari ini?
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)] sm:text-base">
-            Pilih moda kereta di bawah ini. Saat ini jadwal{" "}
+            Pilih moda kereta di bawah ini. Jadwal{" "}
             <strong className="font-semibold text-[var(--text-primary)]">
-              KRL Commuter Line
-            </strong>{" "}
-            dan{" "}
+              KRL Jabodetabek
+            </strong>
+            ,{" "}
+            <strong className="font-semibold text-[var(--text-primary)]">
+              KRL Yogyakarta–Solo–Palur
+            </strong>
+            , dan{" "}
             <strong className="font-semibold text-[var(--text-primary)]">
               KA Bandara Soekarno-Hatta
             </strong>{" "}
-            sudah tersedia lengkap, sedangkan LRT dan MRT akan segera menyusul.
+            sudah tersedia lengkap.
           </p>
         </div>
 
         {/* Grid Pilihan Moda */}
-        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {TRANSPORT_MODES.map((mode) => {
             if (mode.ready && mode.href) {
               return (
@@ -328,8 +344,8 @@ export default function LandingHub() {
 
       {/* Footer */}
       <footer className="border-t border-[var(--border-soft)] py-4 text-center text-[11px] text-[var(--text-secondary)]">
-        Jadwal KRL &amp; KA Bandara mengikuti GAPEKA 2026 • LRT &amp; MRT segera
-        hadir
+        Jadwal KRL Jabodetabek, KRL Yogyakarta &amp; KA Bandara mengikuti GAPEKA
+        2026 • LRT &amp; MRT segera hadir
       </footer>
     </div>
   );

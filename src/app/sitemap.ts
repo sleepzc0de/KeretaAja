@@ -19,6 +19,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1.0,
     },
     {
+      url: `${siteUrl}/krl-jogja`,
+      lastModified,
+      changeFrequency: "daily",
+      priority: 1.0,
+    },
+    {
       url: `${siteUrl}/bandara`,
       lastModified,
       changeFrequency: "daily",
