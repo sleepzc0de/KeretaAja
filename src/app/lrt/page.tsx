@@ -6,26 +6,26 @@ const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   title:
-    "Jadwal LRT Jabodebek Hari Ini (PP 2 Arah) — Lin Bekasi & Lin Cibubur",
+    "Jadwal LRT Jabodebek Hari Biasa & Libur — Lin Bekasi & Lin Cibubur",
   description:
-    "Cek jadwal lengkap LRT Jabodebek PP 2 arah (431 KA Hari Biasa): Lin Bekasi (Jati Mulya ⇄ Halim ⇄ Cawang ⇄ Dukuh Atas) dan Lin Cibubur (Harjamukti ⇄ TMII ⇄ Cawang ⇄ Dukuh Atas) pukul 05.12 – 23.50 WIB.",
+    "Cek jadwal lengkap LRT Jabodebek Hari Biasa (431 KA PP 2 arah) dan Hari Libur (136 KA arah Dukuh Atas BNI): Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) dan Lin Cibubur (Harjamukti ⇄ Dukuh Atas).",
   keywords: [
     "jadwal lrt jabodebek",
+    "jadwal lrt jabodebek hari libur",
     "jadwal lrt bekasi dukuh atas",
     "jadwal lrt dukuh atas jati mulya",
     "jadwal lrt cibubur dukuh atas",
     "jadwal lrt dukuh atas harjamukti",
-    "jadwal lrt cawang dukuh atas",
-    "jadwal lrt dukuh atas halim whoosh",
+    "jadwal lrt weekend",
     "jadwal lrt jabodebek hari ini",
   ],
   alternates: {
     canonical: "/lrt",
   },
   openGraph: {
-    title: "Jadwal LRT Jabodebek Hari Ini — PP 2 Arah (Lin Bekasi & Lin Cibubur)",
+    title: "Jadwal LRT Jabodebek Hari Biasa & Libur (Lin Bekasi & Cibubur)",
     description:
-      "431 perjalanan PP Hari Biasa LRT Jabodebek (05.12 – 23.50 WIB) arah Dukuh Atas BNI dan arah Jati Mulya / Harjamukti.",
+      "431 perjalanan PP Hari Biasa (05.12 – 23.50 WIB) dan 136 perjalanan Hari Libur arah Dukuh Atas BNI (05.25 – 23.05 WIB).",
     url: `${siteUrl}/lrt`,
     siteName: SITE_NAME,
     locale: "id_ID",
@@ -37,7 +37,12 @@ const LRT_FAQ = [
   {
     question: "Berapa lama waktu tempuh LRT Jabodebek?",
     answer:
-      "Rute Jati Mulya ⇄ Dukuh Atas BNI (Lin Bekasi) memakan waktu sekitar 49 menit, sedangkan Harjamukti ⇄ Dukuh Atas BNI (Lin Cibubur) sekitar 47–48 menit. Dari titik transit Cawang ke Dukuh Atas BNI sekitar 22 menit.",
+      "Pada Hari Biasa, Jati Mulya ⇄ Dukuh Atas BNI (Lin Bekasi) sekitar 49 menit dan Harjamukti ⇄ Dukuh Atas BNI (Lin Cibubur) sekitar 47–48 menit. Pada Hari Libur, estimasi tempuh ke Dukuh Atas sekitar 52 menit dari Jati Mulya dan 49 menit dari Harjamukti.",
+  },
+  {
+    question: "Apakah jadwal LRT Jabodebek berbeda saat hari libur/akhir pekan?",
+    answer:
+      "Ya. Jadwal Hari Libur memiliki frekuensi berbeda dengan 136 perjalanan arah Dukuh Atas BNI mulai pukul 05.25 WIB hingga tiba terakhir 23.05 WIB. Aplikasi mendeteksi akhir pekan (Sabtu/Minggu) otomatis dan tetap menyediakan pilihan manual untuk libur nasional.",
   },
   {
     question: "Di mana titik pertemuan antara LRT Lin Bekasi dan Lin Cibubur?",
@@ -50,9 +55,9 @@ const LRT_FAQ = [
       "Stasiun Halim (HAL) pada Lin Bekasi terhubung langsung dengan Stasiun KCIC Kereta Cepat WHOOSH. Stasiun Cikoko (CKK) terintegrasi dengan Stasiun KRL Cawang, dan Stasiun Dukuh Atas BNI (DKAL) terhubung dengan KRL Sudirman, MRT Dukuh Atas, serta KA Bandara BNI City.",
   },
   {
-    question: "Apa arti kode nomor KA LRT40–53 dan LRT60–73?",
+    question: "Apa arti kode nomor KA LRT40–53, LRT60–73, dan 3xxx/4xxx?",
     answer:
-      "Berdasarkan GAPEKA, nomor KA LRT40–53 adalah dinasan Lin Cibubur (Harjamukti ⇄ Dukuh Atas), sedangkan LRT60–73 adalah dinasan Lin Bekasi (Jati Mulya ⇄ Dukuh Atas). Seluruh perjalanan menggunakan sarana iE203 berformasi 6 kereta.",
+      "Pada Hari Biasa (GAPEKA), LRT40–53 adalah Lin Cibubur dan LRT60–73 adalah Lin Bekasi. Pada jadwal Hari Libur, kode 3xxx (Lin Bekasi) dan 4xxx (Lin Cibubur) beserta loop L1–L18 merupakan nomor rekonstruksi berbasis jam keberangkatan dari lrtjabodebek.kai.id.",
   },
 ] as const;
 
@@ -61,14 +66,14 @@ const jsonLd = {
   "@graph": [
     {
       "@type": "WebApplication",
-      name: "Jadwal LRT Jabodebek (Lin Bekasi & Lin Cibubur)",
+      name: "Jadwal LRT Jabodebek (Hari Biasa & Hari Libur)",
       url: `${siteUrl}/lrt`,
       applicationCategory: "TravelApplication",
       operatingSystem: "Any",
       inLanguage: "id-ID",
       isAccessibleForFree: true,
       description:
-        "Jadwal LRT Jabodebek PP 2 arah Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) dan Lin Cibubur (Harjamukti ⇄ Dukuh Atas) meliputi 18 stasiun.",
+        "Jadwal LRT Jabodebek Lin Bekasi dan Lin Cibubur untuk Hari Biasa (431 KA PP) serta Hari Libur (136 KA arah Dukuh Atas BNI).",
       areaServed: {
         "@type": "AdministrativeArea",
         name: "Jabodetabek (Jakarta, Depok, Bekasi)",
@@ -125,7 +130,7 @@ export default function LrtPage() {
             Daftar 18 Stasiun LRT Jabodebek (Lin Bekasi &amp; Lin Cibubur)
           </h2>
           <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-            LRT Jabodebek beroperasi 2 arah dengan rangkaian otomatis{" "}
+            LRT Jabodebek beroperasi dengan rangkaian otomatis{" "}
             <strong className="text-[var(--text-primary)]">
               iE203 (6 kereta per trainset)
             </strong>{" "}

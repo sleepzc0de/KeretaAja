@@ -1,5 +1,6 @@
 export type LrtLineCode = "BEKASI" | "CIBUBUR";
 export type LrtDirection = "TO_DKAL" | "FROM_DKAL";
+export type LrtDayType = "WEEKDAY" | "HOLIDAY";
 
 export type LrtStationCode =
   | "JTM"
@@ -39,6 +40,8 @@ export interface LrtTrip {
   trainNumber: string;
   line: LrtLineCode;
   direction: LrtDirection;
+  dayType: LrtDayType;
+  isReconstructed?: boolean;
   relation: string;
   originCode: "JTM" | "HAR" | "DKAL";
   destinationCode: "DKAL" | "JTM" | "HAR";
@@ -170,7 +173,8 @@ function buildInterpolatedStops(
   order: readonly LrtStationCode[],
   originTime: string,
   cwgTime: string,
-  destTime: string
+  destTime: string,
+  estimateAfterOrigin = false
 ): LrtStop[] {
   const cwgIdx = order.indexOf("CWG");
   const lastIdx = order.length - 1;
@@ -184,10 +188,18 @@ function buildInterpolatedStops(
       return { stationCode, departureTime: originTime, isEstimated: false };
     }
     if (idx === cwgIdx) {
-      return { stationCode, departureTime: cwgTime, isEstimated: false };
+      return {
+        stationCode,
+        departureTime: cwgTime,
+        isEstimated: estimateAfterOrigin,
+      };
     }
     if (idx === lastIdx) {
-      return { stationCode, departureTime: destTime, isEstimated: false };
+      return {
+        stationCode,
+        departureTime: destTime,
+        isEstimated: estimateAfterOrigin,
+      };
     }
 
     if (idx < cwgIdx) {
@@ -660,6 +672,148 @@ const RAW_LRT_FROM_DKAL_WEEKDAY: readonly RawLrtRow[] = [
   ["LRT44.39", "CB", "23:02", "23:26", "23:50", "Dr. KA LRT44.37", "L19"],
 ];
 
+// 3. ARAH DUKUH ATAS BNI (HARI LIBUR) - 136 KA (69 Lin Bekasi + 67 Lin Cibubur)
+// Sumber jam berangkat: lrtjabodebek.kai.id/jadwal-keberangkatan (diakses 26 Nov 2026)
+// No. KA (3xxx/4xxx) & loop = rekonstruksi; jam CWG & datang = estimasi.
+const RAW_LRT_TO_DKAL_HOLIDAY: readonly RawLrtRow[] = [
+  ["3001", "BK", "05:25", "05:53", "06:17", "Ke KA 3002", "L1"],
+  ["4001", "CB", "05:35", "06:00", "06:24", "Ke KA 4002", "L2"],
+  ["3003", "BK", "05:44", "06:12", "06:36", "Ke KA 3004", "L3"],
+  ["4003", "CB", "05:54", "06:19", "06:43", "Ke KA 4004", "L4"],
+  ["3005", "BK", "06:03", "06:31", "06:55", "Ke KA 3006", "L5"],
+  ["4005", "CB", "06:13", "06:38", "07:02", "Ke KA 4006", "L6"],
+  ["3007", "BK", "06:22", "06:50", "07:14", "Ke KA 3008", "L7"],
+  ["4007", "CB", "06:32", "06:57", "07:21", "Ke KA 4008", "L8"],
+  ["3009", "BK", "06:41", "07:09", "07:33", "Ke KA 3010", "L9"],
+  ["4009", "CB", "06:51", "07:16", "07:40", "Ke KA 4010", "L10"],
+  ["3011", "BK", "07:00", "07:28", "07:52", "Ke KA 3012", "L11"],
+  ["4011", "CB", "07:10", "07:35", "07:59", "Ke KA 4012", "L12"],
+  ["3013", "BK", "07:19", "07:47", "08:11", "Ke KA 3014", "L1"],
+  ["4013", "CB", "07:29", "07:54", "08:18", "Ke KA 4014", "L2"],
+  ["3015", "BK", "07:38", "08:06", "08:30", "Ke KA 3016", "L3"],
+  ["4015", "CB", "07:48", "08:13", "08:37", "Ke KA 4016", "L4"],
+  ["3017", "BK", "07:57", "08:25", "08:49", "Ke KA 3018", "L5"],
+  ["4017", "CB", "08:07", "08:32", "08:56", "Ke KA 4018", "L6"],
+  ["3019", "BK", "08:16", "08:44", "09:08", "Ke KA 3020", "L7"],
+  ["4019", "CB", "08:26", "08:51", "09:15", "Ke KA 4020", "L8"],
+  ["3021", "BK", "08:35", "09:03", "09:27", "Ke KA 3022", "L9"],
+  ["4021", "CB", "08:45", "09:10", "09:34", "Ke KA 4022", "L10"],
+  ["3023", "BK", "08:54", "09:22", "09:46", "Ke KA 3024", "L11"],
+  ["4023", "CB", "09:04", "09:29", "09:53", "Ke KA 4024", "L12"],
+  ["3025", "BK", "09:08", "09:36", "10:00", "Ke KA 3026", "L13"],
+  ["4025", "CB", "09:16", "09:42", "10:05", "Ke KA 4026", "L2"],
+  ["3027", "BK", "09:21", "09:49", "10:13", "Ke KA 3028", "L1"],
+  ["4027", "CB", "09:29", "09:54", "10:18", "Ke KA 4028", "L14"],
+  ["3029", "BK", "09:33", "10:01", "10:25", "Ke KA 3030", "L3"],
+  ["4029", "CB", "09:41", "10:07", "10:30", "Ke KA 4030", "L4"],
+  ["3031", "BK", "09:46", "10:14", "10:38", "Ke KA 3032", "L15"],
+  ["4031", "CB", "09:54", "10:19", "10:43", "Ke KA 4032", "L6"],
+  ["3033", "BK", "09:58", "10:26", "10:50", "Ke KA 3034", "L5"],
+  ["4033", "CB", "10:06", "10:32", "10:55", "Ke KA 4034", "L16"],
+  ["3035", "BK", "10:11", "10:39", "11:03", "Ke KA 3036", "L7"],
+  ["4035", "CB", "10:19", "10:44", "11:08", "Ke KA 4036", "L8"],
+  ["3037", "BK", "10:23", "10:51", "11:15", "Ke KA 3038", "L17"],
+  ["4037", "CB", "10:31", "10:57", "11:20", "Ke KA 4038", "L10"],
+  ["3039", "BK", "10:36", "11:04", "11:28", "Ke KA 3040", "L9"],
+  ["4039", "CB", "10:44", "11:09", "11:33", "Ke KA 4040", "L18"],
+  ["3041", "BK", "10:48", "11:16", "11:40", "Ke KA 3042", "L11"],
+  ["4041", "CB", "10:56", "11:22", "11:45", "Ke KA 4042", "L12"],
+  ["3043", "BK", "11:01", "11:29", "11:53", "Ke KA 3044", "L13"],
+  ["4043", "CB", "11:09", "11:34", "11:58", "Ke KA 4044", "L2"],
+  ["3045", "BK", "11:13", "11:41", "12:05", "Ke KA 3046", "L1"],
+  ["4045", "CB", "11:21", "11:47", "12:10", "Ke KA 4046", "L14"],
+  ["3047", "BK", "11:26", "11:54", "12:18", "Ke KA 3048", "L3"],
+  ["4047", "CB", "11:34", "11:59", "12:23", "Ke KA 4048", "L4"],
+  ["3049", "BK", "11:38", "12:06", "12:30", "Ke KA 3050", "L15"],
+  ["4049", "CB", "11:46", "12:12", "12:35", "Ke KA 4050", "L6"],
+  ["3051", "BK", "11:51", "12:19", "12:43", "Ke KA 3052", "L5"],
+  ["4051", "CB", "11:59", "12:24", "12:48", "Ke KA 4052", "L16"],
+  ["3053", "BK", "12:03", "12:31", "12:55", "Ke KA 3054", "L7"],
+  ["4053", "CB", "12:11", "12:37", "13:00", "Ke KA 4054", "L8"],
+  ["3055", "BK", "12:16", "12:44", "13:08", "Ke KA 3056", "L17"],
+  ["4055", "CB", "12:24", "12:49", "13:13", "Ke KA 4056", "L10"],
+  ["3057", "BK", "12:28", "12:56", "13:20", "Ke KA 3058", "L9"],
+  ["4057", "CB", "12:36", "13:02", "13:25", "Ke KA 4058", "L18"],
+  ["3059", "BK", "12:41", "13:09", "13:33", "Ke KA 3060", "L11"],
+  ["4059", "CB", "12:49", "13:14", "13:38", "Ke KA 4060", "L12"],
+  ["3061", "BK", "12:53", "13:21", "13:45", "Ke KA 3062", "L13"],
+  ["4061", "CB", "13:01", "13:27", "13:50", "Ke KA 4062", "L2"],
+  ["3063", "BK", "13:06", "13:34", "13:58", "Ke KA 3064", "L1"],
+  ["4063", "CB", "13:14", "13:39", "14:03", "Ke KA 4064", "L14"],
+  ["3065", "BK", "13:18", "13:46", "14:10", "Ke KA 3066", "L3"],
+  ["4065", "CB", "13:26", "13:52", "14:15", "Ke KA 4066", "L4"],
+  ["3067", "BK", "13:31", "13:59", "14:23", "Ke KA 3068", "L15"],
+  ["4067", "CB", "13:39", "14:04", "14:28", "Ke KA 4068", "L6"],
+  ["3069", "BK", "13:43", "14:11", "14:35", "Ke KA 3070", "L5"],
+  ["4069", "CB", "13:51", "14:17", "14:40", "Ke KA 4070", "L16"],
+  ["3071", "BK", "13:56", "14:24", "14:48", "Ke KA 3072", "L7"],
+  ["4071", "CB", "14:04", "14:29", "14:53", "Ke KA 4072", "L8"],
+  ["3073", "BK", "14:08", "14:36", "15:00", "Ke KA 3074", "L17"],
+  ["4073", "CB", "14:16", "14:42", "15:05", "Ke KA 4074", "L10"],
+  ["3075", "BK", "14:21", "14:49", "15:13", "Ke KA 3076", "L9"],
+  ["4075", "CB", "14:29", "14:54", "15:18", "Ke KA 4076", "L18"],
+  ["3077", "BK", "14:33", "15:01", "15:25", "Ke KA 3078", "L11"],
+  ["4077", "CB", "14:41", "15:07", "15:30", "Ke KA 4078", "L12"],
+  ["3079", "BK", "14:46", "15:14", "15:38", "Ke KA 3080", "L13"],
+  ["4079", "CB", "14:54", "15:19", "15:43", "Ke KA 4080", "L2"],
+  ["3081", "BK", "14:58", "15:26", "15:50", "Ke KA 3082", "L1"],
+  ["4081", "CB", "15:06", "15:32", "15:55", "Ke KA 4082", "L14"],
+  ["3083", "BK", "15:11", "15:39", "16:03", "Ke KA 3084", "L3"],
+  ["4083", "CB", "15:19", "15:44", "16:08", "Ke KA 4084", "L4"],
+  ["3085", "BK", "15:23", "15:51", "16:15", "Ke KA 3086", "L15"],
+  ["4085", "CB", "15:31", "15:57", "16:20", "Ke KA 4086", "L6"],
+  ["3087", "BK", "15:36", "16:04", "16:28", "Ke KA 3088", "L5"],
+  ["4087", "CB", "15:44", "16:09", "16:33", "Ke KA 4088", "L16"],
+  ["3089", "BK", "15:48", "16:16", "16:40", "Ke KA 3090", "L7"],
+  ["4089", "CB", "15:56", "16:22", "16:45", "Ke KA 4090", "L8"],
+  ["3091", "BK", "16:01", "16:29", "16:53", "Ke KA 3092", "L17"],
+  ["4091", "CB", "16:09", "16:34", "16:58", "Ke KA 4092", "L10"],
+  ["3093", "BK", "16:13", "16:41", "17:05", "Ke KA 3094", "L9"],
+  ["4093", "CB", "16:21", "16:47", "17:10", "Ke KA 4094", "L18"],
+  ["3095", "BK", "16:26", "16:54", "17:18", "Ke KA 3096", "L11"],
+  ["4095", "CB", "16:34", "16:59", "17:23", "Ke KA 4096", "L12"],
+  ["3097", "BK", "16:38", "17:06", "17:30", "Ke KA 3098", "L13"],
+  ["4097", "CB", "16:46", "17:12", "17:35", "Ke KA 4098", "L2"],
+  ["3099", "BK", "16:51", "17:19", "17:43", "Ke KA 3100", "L1"],
+  ["4099", "CB", "16:59", "17:24", "17:48", "Ke KA 4100", "L14"],
+  ["3101", "BK", "17:03", "17:31", "17:55", "Ke KA 3102", "L3"],
+  ["4101", "CB", "17:11", "17:37", "18:00", "Ke KA 4102", "L4"],
+  ["3103", "BK", "17:16", "17:44", "18:08", "Ke KA 3104", "L15"],
+  ["4103", "CB", "17:24", "17:49", "18:13", "Ke KA 4104", "L6"],
+  ["3105", "BK", "17:28", "17:56", "18:20", "Ke KA 3106", "L5"],
+  ["4105", "CB", "17:36", "18:02", "18:25", "Ke KA 4106", "L16"],
+  ["3107", "BK", "17:41", "18:09", "18:33", "Ke KA 3108", "L7"],
+  ["4107", "CB", "17:49", "18:14", "18:38", "Ke KA 4108", "L8"],
+  ["3109", "BK", "17:53", "18:21", "18:45", "Ke KA 3110", "L17"],
+  ["4109", "CB", "18:01", "18:27", "18:50", "Ke KA 4110", "L10"],
+  ["3111", "BK", "18:06", "18:34", "18:58", "Ke KA 3112", "L9"],
+  ["4111", "CB", "18:17", "18:42", "19:06", "Ke KA 4112", "L18"],
+  ["3113", "BK", "18:25", "18:53", "19:17", "Ke KA 3114", "L11"],
+  ["4113", "CB", "18:36", "19:01", "19:25", "Ke KA 4114", "L12"],
+  ["3115", "BK", "18:44", "19:12", "19:36", "Ke KA 3116", "L13"],
+  ["4115", "CB", "18:55", "19:20", "19:44", "Ke KA 4116", "L2"],
+  ["3117", "BK", "19:03", "19:31", "19:55", "Ke KA 3118", "L1"],
+  ["4117", "CB", "19:14", "19:39", "20:03", "Ke KA 4118", "L14"],
+  ["3119", "BK", "19:22", "19:50", "20:14", "Ke KA 3120", "L3"],
+  ["4119", "CB", "19:33", "19:58", "20:22", "Ke KA 4120", "L4"],
+  ["3121", "BK", "19:41", "20:09", "20:33", "Ke KA 3122", "L15"],
+  ["4121", "CB", "19:52", "20:17", "20:41", "Ke KA 4122", "L6"],
+  ["3123", "BK", "20:00", "20:28", "20:52", "Ke KA 3124", "L5"],
+  ["4123", "CB", "20:11", "20:36", "21:00", "Ke KA 4124", "L16"],
+  ["3125", "BK", "20:19", "20:47", "21:11", "Ke KA 3126", "L7"],
+  ["4125", "CB", "20:30", "20:55", "21:19", "Ke KA 4126", "L8"],
+  ["3127", "BK", "20:38", "21:06", "21:30", "Ke KA 3128", "L17"],
+  ["4127", "CB", "20:49", "21:14", "21:38", "Ke KA 4128", "L10"],
+  ["3129", "BK", "20:57", "21:25", "21:49", "Ke KA 3130", "L9"],
+  ["4129", "CB", "21:08", "21:33", "21:57", "Ke KA 4130", "L18"],
+  ["3131", "BK", "21:16", "21:44", "22:08", "Ke KA 3132", "L11"],
+  ["4131", "CB", "21:27", "21:52", "22:16", "Ke KA 4132", "L12"],
+  ["3133", "BK", "21:35", "22:03", "22:27", "Ke KA 3134", "L13"],
+  ["4133", "CB", "21:46", "22:11", "22:35", "Ke KA 4134", "L2"],
+  ["3135", "BK", "21:54", "22:22", "22:46", "Stabling DKAL", "L1"],
+  ["3137", "BK", "22:13", "22:41", "23:05", "Stabling DKAL", "L3"],
+];
+
 const TRIPS_TO_DKAL: readonly LrtTrip[] = RAW_LRT_TO_DKAL_WEEKDAY.map(
   ([ka, branch, dep, cwg, arr, connectionInfo, loop]): LrtTrip => {
     const line: LrtLineCode = branch === "BK" ? "BEKASI" : "CIBUBUR";
@@ -672,6 +826,7 @@ const TRIPS_TO_DKAL: readonly LrtTrip[] = RAW_LRT_TO_DKAL_WEEKDAY.map(
       trainNumber: ka,
       line,
       direction: "TO_DKAL",
+      dayType: "WEEKDAY",
       relation:
         line === "BEKASI"
           ? "Jati Mulya - Dukuh Atas BNI"
@@ -702,6 +857,7 @@ const TRIPS_FROM_DKAL: readonly LrtTrip[] = RAW_LRT_FROM_DKAL_WEEKDAY.map(
       trainNumber: ka,
       line,
       direction: "FROM_DKAL",
+      dayType: "WEEKDAY",
       relation:
         line === "BEKASI"
           ? "Dukuh Atas BNI - Jati Mulya"
@@ -720,7 +876,48 @@ const TRIPS_FROM_DKAL: readonly LrtTrip[] = RAW_LRT_FROM_DKAL_WEEKDAY.map(
   }
 );
 
-export const LRT_TRIPS: readonly LrtTrip[] = [
+const TRIPS_TO_DKAL_HOLIDAY: readonly LrtTrip[] = RAW_LRT_TO_DKAL_HOLIDAY.map(
+  ([ka, branch, dep, cwg, arr, connectionInfo, loop]): LrtTrip => {
+    const line: LrtLineCode = branch === "BK" ? "BEKASI" : "CIBUBUR";
+    const originCode = branch === "BK" ? "JTM" : "HAR";
+    const order =
+      line === "BEKASI" ? BEKASI_TO_DKAL_ORDER : CIBUBUR_TO_DKAL_ORDER;
+
+    return {
+      id: `lrt-hol-to-dkal-${ka}`,
+      trainNumber: ka,
+      line,
+      direction: "TO_DKAL",
+      dayType: "HOLIDAY",
+      isReconstructed: true,
+      relation:
+        line === "BEKASI"
+          ? "Jati Mulya - Dukuh Atas BNI"
+          : "Harjamukti - Dukuh Atas BNI",
+      originCode,
+      destinationCode: "DKAL",
+      departureOrigin: dep,
+      cawangTime: cwg,
+      arrivalDest: arr,
+      connectionInfo,
+      loopCode: loop,
+      trainSeries: "iE203",
+      carCount: 6,
+      stops: buildInterpolatedStops(order, dep, cwg, arr, true),
+    };
+  }
+);
+
+export const LRT_WEEKDAY_TRIPS: readonly LrtTrip[] = [
   ...TRIPS_TO_DKAL,
   ...TRIPS_FROM_DKAL,
+];
+
+export const LRT_HOLIDAY_TRIPS: readonly LrtTrip[] = [
+  ...TRIPS_TO_DKAL_HOLIDAY,
+];
+
+export const LRT_TRIPS: readonly LrtTrip[] = [
+  ...LRT_WEEKDAY_TRIPS,
+  ...LRT_HOLIDAY_TRIPS,
 ];

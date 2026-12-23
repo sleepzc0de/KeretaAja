@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowRight,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
@@ -31,9 +32,13 @@ import {
 } from "lucide-react";
 import {
   ALL_LRT_ORDERS,
+  BEKASI_TO_DKAL_ORDER,
+  CIBUBUR_TO_DKAL_ORDER,
+  LRT_HOLIDAY_TRIPS,
   LRT_STATION_MAP,
   LRT_STATIONS,
-  LRT_TRIPS,
+  LRT_WEEKDAY_TRIPS,
+  LrtDayType,
   LrtDirection,
   LrtLineCode,
   LrtStationCode,
@@ -116,11 +121,17 @@ function formatCountdownBadge(
 }
 
 function getReachableDestinations(
-  fromCode: LrtStationCode | ""
+  fromCode: LrtStationCode | "",
+  dayType: LrtDayType
 ): Set<LrtStationCode> | null {
   if (!fromCode) return null;
+  const orders =
+    dayType === "HOLIDAY"
+      ? [BEKASI_TO_DKAL_ORDER, CIBUBUR_TO_DKAL_ORDER]
+      : ALL_LRT_ORDERS;
+
   const set = new Set<LrtStationCode>();
-  for (const order of ALL_LRT_ORDERS) {
+  for (const order of orders) {
     const idx = order.indexOf(fromCode);
     if (idx !== -1) {
       for (let i = idx + 1; i < order.length; i++) {
@@ -362,8 +373,8 @@ function LrtStationCombobox({
 
           {filteredOptions.length === 0 ? (
             <div className="px-3 py-5 text-center text-xs text-[var(--text-secondary)]">
-              Stasiun &ldquo;{query}&rdquo; tidak tersedia langsung dari stasiun
-              asal (transit di Cawang / CWG untuk pindah cabang).
+              Stasiun &ldquo;{query}&rdquo; tidak tersedia langsung pada mode
+              dan stasiun asal ini.
             </div>
           ) : (
             filteredOptions.map((st, idx) => {
@@ -435,7 +446,88 @@ function LrtStationCombobox({
   );
 }
 
+const WEEKDAY_PRESETS = [
+  {
+    from: "JTM" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Jati Mulya → Dukuh Atas",
+    meta: "~49 mnt • Lin Bekasi",
+  },
+  {
+    from: "DKAL" as LrtStationCode,
+    to: "JTM" as LrtStationCode,
+    title: "Dukuh Atas → Jati Mulya",
+    meta: "~49 mnt • Lin Bekasi",
+  },
+  {
+    from: "HAR" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Harjamukti → Dukuh Atas",
+    meta: "~47 mnt • Lin Cibubur",
+  },
+  {
+    from: "DKAL" as LrtStationCode,
+    to: "HAR" as LrtStationCode,
+    title: "Dukuh Atas → Harjamukti",
+    meta: "~48 mnt • Lin Cibubur",
+  },
+  {
+    from: "DKAL" as LrtStationCode,
+    to: "HAL" as LrtStationCode,
+    title: "Dukuh Atas → Halim (WHOOSH)",
+    meta: "~27 mnt • Integrasi KCIC",
+  },
+  {
+    from: "HAL" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Halim (WHOOSH) → Dukuh Atas",
+    meta: "~27 mnt • Integrasi KCIC",
+  },
+] as const;
+
+const HOLIDAY_PRESETS = [
+  {
+    from: "JTM" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Jati Mulya → Dukuh Atas",
+    meta: "~52 mnt • Lin Bekasi (69 KA)",
+  },
+  {
+    from: "HAR" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Harjamukti → Dukuh Atas",
+    meta: "~49 mnt • Lin Cibubur (67 KA)",
+  },
+  {
+    from: "CWG" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Cawang → Dukuh Atas",
+    meta: "~23–24 mnt • 136 KA (2 Lin)",
+  },
+  {
+    from: "HAL" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Halim (WHOOSH) → Dukuh Atas",
+    meta: "~29 mnt • Integrasi KCIC",
+  },
+  {
+    from: "BEK" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Bekasi Barat → Dukuh Atas",
+    meta: "~47 mnt • Lin Bekasi",
+  },
+  {
+    from: "KAM" as LrtStationCode,
+    to: "DKAL" as LrtStationCode,
+    title: "Kp. Rambutan → Dukuh Atas",
+    meta: "~36–37 mnt • Lin Cibubur",
+  },
+] as const;
+
 export default function LrtApp() {
+  const [dayType, setDayType] = useState<LrtDayType>("WEEKDAY");
+  const [todayLabel, setTodayLabel] = useState<string>("");
+
   const [fromStation, setFromStation] = useState<LrtStationCode | "">("");
   const [toStation, setToStation] = useState<LrtStationCode | "">("");
   const [lineFilter, setLineFilter] = useState<LineFilter>("ALL");
@@ -478,7 +570,21 @@ export default function LrtApp() {
   }, []);
 
   useEffect(() => {
-    setWibClock(formatWibClock(new Date()));
+    const now = new Date();
+    setWibClock(formatWibClock(now));
+    const weekdayEn = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Jakarta",
+      weekday: "short",
+    }).format(now);
+    const weekdayId = new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      weekday: "long",
+    }).format(now);
+    setTodayLabel(weekdayId);
+    if (weekdayEn === "Sat" || weekdayEn === "Sun") {
+      setDayType("HOLIDAY");
+    }
+
     const timer = window.setInterval(() => {
       setWibClock(formatWibClock(new Date()));
     }, 1000);
@@ -527,14 +633,39 @@ export default function LrtApp() {
     }
   };
 
+  const activeTripsPool =
+    dayType === "HOLIDAY" ? LRT_HOLIDAY_TRIPS : LRT_WEEKDAY_TRIPS;
+
   const reachableDestinations = useMemo(
-    () => getReachableDestinations(fromStation),
-    [fromStation]
+    () => getReachableDestinations(fromStation, dayType),
+    [fromStation, dayType]
   );
 
+  const handleDayTypeChange = (nextDayType: LrtDayType) => {
+    if (nextDayType === dayType) return;
+    setDayType(nextDayType);
+    setLineFilter("ALL");
+    setDirectionFilter("ALL");
+    setOpenCommentKey(null);
+    setExpandedTripId(null);
+
+    if (nextDayType === "HOLIDAY") {
+      if (fromStation === "DKAL") {
+        setFromStation("");
+        setToStation("");
+        return;
+      }
+      const nextReachable = getReachableDestinations(fromStation, "HOLIDAY");
+      if (toStation && (!nextReachable || !nextReachable.has(toStation))) {
+        setToStation("");
+      }
+    }
+  };
+
   const handleFromStationChange = (code: LrtStationCode | "") => {
+    if (dayType === "HOLIDAY" && code === "DKAL") return;
     setFromStation(code);
-    const nextReachable = getReachableDestinations(code);
+    const nextReachable = getReachableDestinations(code, dayType);
     if (toStation && (!nextReachable || !nextReachable.has(toStation))) {
       setToStation("");
     }
@@ -545,7 +676,7 @@ export default function LrtApp() {
   };
 
   const handleSwapStations = () => {
-    if (!fromStation || !toStation) return;
+    if (dayType === "HOLIDAY" || !fromStation || !toStation) return;
     setFromStation(toStation);
     setToStation(fromStation);
     setLineFilter("ALL");
@@ -556,6 +687,7 @@ export default function LrtApp() {
 
   const handleCorridorClick = (code: LrtStationCode) => {
     if (!fromStation) {
+      if (dayType === "HOLIDAY" && code === "DKAL") return;
       handleFromStationChange(code);
       return;
     }
@@ -573,6 +705,7 @@ export default function LrtApp() {
       setOpenCommentKey(null);
       return;
     }
+    if (dayType === "HOLIDAY" && code === "DKAL") return;
     handleFromStationChange(code);
   };
 
@@ -590,7 +723,7 @@ export default function LrtApp() {
 
     const results: MatchedLrtSchedule[] = [];
 
-    for (const trip of LRT_TRIPS) {
+    for (const trip of activeTripsPool) {
       const fromIdx = trip.stops.findIndex(
         (s) => s.stationCode === fromStation
       );
@@ -632,7 +765,7 @@ export default function LrtApp() {
       const minB = parseTimeToServiceMinutes(b.departureTime) ?? 9999;
       return minA - minB;
     });
-  }, [fromStation, toStation]);
+  }, [fromStation, toStation, activeTripsPool]);
 
   const availableLines = useMemo(() => {
     const lines = new Set<LrtLineCode>();
@@ -708,6 +841,9 @@ export default function LrtApp() {
   const bestItem =
     bestDepartureIndex >= 0 ? filteredSchedules[bestDepartureIndex] : null;
 
+  const activePresets =
+    dayType === "HOLIDAY" ? HOLIDAY_PRESETS : WEEKDAY_PRESETS;
+
   return (
     <div className="min-h-screen bg-[var(--bg-main)] text-[var(--text-primary)]">
       {/* Sticky Header */}
@@ -732,7 +868,10 @@ export default function LrtApp() {
                 Jadwal LRT Jabodebek
               </h1>
               <p className="truncate text-[11px] text-[var(--text-secondary)]">
-                Lin Bekasi &amp; Lin Cibubur • PP 2 Arah (Hari Biasa)
+                Lin Bekasi &amp; Lin Cibubur •{" "}
+                {dayType === "HOLIDAY"
+                  ? "Hari Libur (Arah DKAL)"
+                  : "Hari Biasa (PP 2 Arah)"}
               </p>
             </div>
           </div>
@@ -789,13 +928,82 @@ export default function LrtApp() {
       </header>
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-5 sm:px-6 sm:py-6">
-        {/* Panel Pencarian Stasiun 2 Arah + Peta 2 Cabang LRT */}
+        {/* Panel Pencarian Stasiun + Toggle Hari Biasa / Libur */}
         <section className="rounded-2xl border border-[var(--border-soft)] bg-[var(--bg-surface)] p-4 shadow-xs sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px]">
-            <span className="font-semibold text-amber-800 dark:text-amber-200">
-              Jadwal 2 Arah Aktif: <strong>{LRT_TRIPS.length} KA PP</strong>{" "}
-              Hari Biasa (05.12 – 23.50 WIB)
-            </span>
+          <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="inline-flex self-start rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] p-1">
+              <button
+                type="button"
+                onClick={() => handleDayTypeChange("WEEKDAY")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  dayType === "WEEKDAY"
+                    ? "bg-amber-600 text-white shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                <span>Hari Biasa</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                    dayType === "WEEKDAY"
+                      ? "bg-white/20 text-white"
+                      : "bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {LRT_WEEKDAY_TRIPS.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDayTypeChange("HOLIDAY")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  dayType === "HOLIDAY"
+                    ? "bg-violet-600 text-white shadow-xs"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+                <span>Hari Libur</span>
+                <span
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                    dayType === "HOLIDAY"
+                      ? "bg-white/20 text-white"
+                      : "bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {LRT_HOLIDAY_TRIPS.length}
+                </span>
+              </button>
+            </div>
+
+            {todayLabel && (
+              <span className="text-[11px] text-[var(--text-secondary)]">
+                Hari ini: <strong className="text-[var(--text-primary)]">{todayLabel}</strong> (WIB) • Pilih manual untuk libur nasional
+              </span>
+            )}
+          </div>
+
+          <div
+            className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] ${
+              dayType === "HOLIDAY"
+                ? "border-violet-500/25 bg-violet-500/10"
+                : "border-amber-500/25 bg-amber-500/10"
+            }`}
+          >
+            {dayType === "HOLIDAY" ? (
+              <span className="font-semibold text-violet-800 dark:text-violet-200">
+                Mode Libur: <strong>{LRT_HOLIDAY_TRIPS.length} KA</strong> arah{" "}
+                <strong>Dukuh Atas BNI (DKAL)</strong> (05.25 – 23.05 WIB) • Jam
+                berangkat asal resmi, jam CWG/datang estimasi &amp; No. KA
+                rekonstruksi
+              </span>
+            ) : (
+              <span className="font-semibold text-amber-800 dark:text-amber-200">
+                Mode Hari Biasa:{" "}
+                <strong>{LRT_WEEKDAY_TRIPS.length} KA PP</strong> (05.12 – 23.50
+                WIB) • Patokan resmi JTM, HAR, CWG &amp; DKAL
+              </span>
+            )}
             <span className="text-[10px] text-[var(--text-secondary)]">
               Sarana iE203 (6 kereta)
             </span>
@@ -807,15 +1015,24 @@ export default function LrtApp() {
               label="Stasiun Keberangkatan"
               value={fromStation}
               onChange={handleFromStationChange}
-              placeholder="Ketik stasiun (cth: Dukuh Atas, Jati Mulya, Harjamukti, Halim)..."
+              excludeCode={dayType === "HOLIDAY" ? "DKAL" : undefined}
+              placeholder={
+                dayType === "HOLIDAY"
+                  ? "Ketik stasiun (cth: Jati Mulya, Harjamukti, Halim, Cawang)..."
+                  : "Ketik stasiun (cth: Dukuh Atas, Jati Mulya, Harjamukti, Halim)..."
+              }
             />
 
             <button
               type="button"
               onClick={handleSwapStations}
-              disabled={!fromStation || !toStation}
+              disabled={dayType === "HOLIDAY" || !fromStation || !toStation}
               className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition hover:border-amber-500 hover:text-amber-600 disabled:cursor-not-allowed disabled:opacity-45 md:w-11 cursor-pointer"
-              title="Tukar stasiun asal dan tujuan"
+              title={
+                dayType === "HOLIDAY"
+                  ? "Tukar arah belum tersedia pada jadwal Hari Libur (saat ini hanya arah DKAL)"
+                  : "Tukar stasiun asal dan tujuan"
+              }
               aria-label="Tukar stasiun asal dan tujuan"
             >
               <ArrowLeftRight className="h-4 w-4" />
@@ -824,7 +1041,11 @@ export default function LrtApp() {
 
             <LrtStationCombobox
               id="lrt-to-input"
-              label="Stasiun Tujuan"
+              label={
+                dayType === "HOLIDAY"
+                  ? "Stasiun Tujuan (Arah Dukuh Atas)"
+                  : "Stasiun Tujuan"
+              }
               value={toStation}
               onChange={(code) => {
                 setToStation(code);
@@ -834,7 +1055,11 @@ export default function LrtApp() {
               allowedCodes={reachableDestinations}
               excludeCode={fromStation}
               optional
-              placeholder="Ketik tujuan (kosongkan untuk semua arah)..."
+              placeholder={
+                dayType === "HOLIDAY"
+                  ? "Ketik tujuan (default: Dukuh Atas BNI / DKAL)..."
+                  : "Ketik tujuan (kosongkan untuk semua arah)..."
+              }
             />
           </div>
 
@@ -845,15 +1070,23 @@ export default function LrtApp() {
                 Peta 18 Stasiun LRT (klik stasiun untuk pilih asal/tujuan):
               </span>
               <span className="text-[10px] text-[var(--text-secondary)]">
-                Patokan resmi: <strong>JTM</strong>, <strong>HAR</strong>,{" "}
-                <strong>CWG</strong>, <strong>DKAL</strong>
+                {dayType === "HOLIDAY" ? (
+                  <>
+                    Jam asal resmi: <strong>JTM</strong>, <strong>HAR</strong>
+                  </>
+                ) : (
+                  <>
+                    Patokan resmi: <strong>JTM</strong>, <strong>HAR</strong>,{" "}
+                    <strong>CWG</strong>, <strong>DKAL</strong>
+                  </>
+                )}
               </span>
             </div>
 
             {/* Cabang Lin Bekasi */}
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                Lin Bekasi (JTM ⇄ HAL)
+                Lin Bekasi (JTM {dayType === "HOLIDAY" ? "→" : "⇄"} HAL)
               </p>
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {(["JTM", "BEK", "CK2", "CK1", "JBA", "HAL"] as const).map(
@@ -889,7 +1122,7 @@ export default function LrtApp() {
             {/* Cabang Lin Cibubur */}
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
-                Lin Cibubur (HAR ⇄ TMI)
+                Lin Cibubur (HAR {dayType === "HOLIDAY" ? "→" : "⇄"} TMI)
               </p>
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {(["HAR", "CRC", "KAM", "TMI"] as const).map((code) => {
@@ -923,7 +1156,7 @@ export default function LrtApp() {
             {/* Jalur Bersama */}
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                Jalur Bersama (CWG ⇄ DKAL)
+                Jalur Bersama (CWG {dayType === "HOLIDAY" ? "→" : "⇄"} DKAL)
               </p>
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {SHARED_STATIONS_ORDER.map((code) => {
@@ -1015,7 +1248,11 @@ export default function LrtApp() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter No. KA (LRT60.4), Loop (L1)..."
+                    placeholder={
+                      dayType === "HOLIDAY"
+                        ? "Filter No. KA (3001, 4001), Loop (L1)..."
+                        : "Filter No. KA (LRT60.4), Loop (L1)..."
+                    }
                     className="w-full rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] py-2 pr-8 pl-8 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:border-amber-500 focus:outline-none"
                   />
                   {searchQuery && (
@@ -1063,59 +1300,30 @@ export default function LrtApp() {
         {!fromStation ? (
           <section className="space-y-4">
             <div className="rounded-2xl border border-dashed border-[var(--border-soft)] bg-[var(--bg-surface)] px-5 py-8 text-center sm:py-10">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <div
+                className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
+                  dayType === "HOLIDAY"
+                    ? "bg-violet-500/15 text-violet-600 dark:text-violet-400"
+                    : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                }`}
+              >
                 <MapPin className="h-6 w-6" />
               </div>
               <h2 className="mt-3 text-sm font-bold text-[var(--text-primary)] sm:text-base">
-                Ketik atau Pilih Rute Populer LRT Jabodebek
+                {dayType === "HOLIDAY"
+                  ? "Rute Populer LRT Jabodebek (Hari Libur — Arah Dukuh Atas)"
+                  : "Ketik atau Pilih Rute Populer LRT Jabodebek"}
               </h2>
               <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-[var(--text-secondary)]">
-                Menampilkan {LRT_TRIPS.length} jadwal perjalanan pulang-pergi
-                Hari Biasa untuk Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) dan Lin
-                Cibubur (Harjamukti ⇄ Dukuh Atas) pukul 05.12 – 23.50 WIB.
+                {dayType === "HOLIDAY"
+                  ? `Menampilkan ${LRT_HOLIDAY_TRIPS.length} jadwal keberangkatan Hari Libur arah Dukuh Atas BNI pukul 05.25 – 23.05 WIB (Lin Bekasi 69 KA & Lin Cibubur 67 KA).`
+                  : `Menampilkan ${LRT_WEEKDAY_TRIPS.length} jadwal perjalanan pulang-pergi Hari Biasa untuk Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) dan Lin Cibubur (Harjamukti ⇄ Dukuh Atas) pukul 05.12 – 23.50 WIB.`}
               </p>
 
               <div className="mx-auto mt-6 grid max-w-3xl grid-cols-1 gap-2.5 text-left sm:grid-cols-2 lg:grid-cols-3">
-                {[
-                  {
-                    from: "JTM" as LrtStationCode,
-                    to: "DKAL" as LrtStationCode,
-                    title: "Jati Mulya → Dukuh Atas",
-                    meta: "~49 mnt • Lin Bekasi",
-                  },
-                  {
-                    from: "DKAL" as LrtStationCode,
-                    to: "JTM" as LrtStationCode,
-                    title: "Dukuh Atas → Jati Mulya",
-                    meta: "~49 mnt • Lin Bekasi",
-                  },
-                  {
-                    from: "HAR" as LrtStationCode,
-                    to: "DKAL" as LrtStationCode,
-                    title: "Harjamukti → Dukuh Atas",
-                    meta: "~47 mnt • Lin Cibubur",
-                  },
-                  {
-                    from: "DKAL" as LrtStationCode,
-                    to: "HAR" as LrtStationCode,
-                    title: "Dukuh Atas → Harjamukti",
-                    meta: "~48 mnt • Lin Cibubur",
-                  },
-                  {
-                    from: "DKAL" as LrtStationCode,
-                    to: "HAL" as LrtStationCode,
-                    title: "Dukuh Atas → Halim (WHOOSH)",
-                    meta: "~27 mnt • Integrasi KCIC",
-                  },
-                  {
-                    from: "HAL" as LrtStationCode,
-                    to: "DKAL" as LrtStationCode,
-                    title: "Halim (WHOOSH) → Dukuh Atas",
-                    meta: "~27 mnt • Integrasi KCIC",
-                  },
-                ].map((preset) => (
+                {activePresets.map((preset) => (
                   <button
-                    key={`${preset.from}-${preset.to}`}
+                    key={`${dayType}-${preset.from}-${preset.to}`}
                     type="button"
                     onClick={() => applyPresetRoute(preset.from, preset.to)}
                     className="group flex items-center justify-between gap-2 rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-3 transition hover:border-amber-500 hover:bg-amber-500/8 cursor-pointer"
@@ -1134,24 +1342,67 @@ export default function LrtApp() {
               </div>
             </div>
 
-            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <p className="leading-relaxed text-[var(--text-secondary)]">
-                <strong className="text-[var(--text-primary)]">
-                  Info Nomor KA &amp; Jam Stasiun:
-                </strong>{" "}
-                Kode{" "}
-                <strong className="text-[var(--text-primary)]">LRT60–73</strong>{" "}
-                adalah dinasan Lin Bekasi, sedangkan{" "}
-                <strong className="text-[var(--text-primary)]">LRT40–53</strong>{" "}
-                adalah Lin Cibubur (keduanya bertemu di{" "}
-                <strong className="text-[var(--text-primary)]">
-                  Cawang / CWG
-                </strong>
-                ). Jam pada JTM, HAR, CWG, dan DKAL adalah jam resmi GAPEKA;
-                stasiun antara ditampilkan sebagai estimasi interpolasi (
-                <code>~</code>).
-              </p>
+            <div
+              className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs ${
+                dayType === "HOLIDAY"
+                  ? "border-violet-500/25 bg-violet-500/10"
+                  : "border-amber-500/25 bg-amber-500/10"
+              }`}
+            >
+              <Info
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  dayType === "HOLIDAY"
+                    ? "text-violet-600 dark:text-violet-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }`}
+              />
+              {dayType === "HOLIDAY" ? (
+                <p className="leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">
+                    Catatan Jadwal Hari Libur:
+                  </strong>{" "}
+                  Jadwal libur tidak tersedia di 168Railway.{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    Jam berangkat di stasiun asal (JTM / HAR)
+                  </strong>{" "}
+                  bersumber dari{" "}
+                  <span className="font-mono text-[11px]">
+                    lrtjabodebek.kai.id
+                  </span>{" "}
+                  (diakses 26 Nov 2026). Kode No. KA{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    3xxx (Bekasi) / 4xxx (Cibubur)
+                  </strong>{" "}
+                  dan loop{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    L1–L18
+                  </strong>{" "}
+                  adalah rekonstruksi, sedangkan jam CWG, stasiun antara, dan
+                  jam datang adalah estimasi (<code>~</code>). Arah sebaliknya
+                  (DKAL → JTM/HAR) belum tersedia pada mode Hari Libur.
+                </p>
+              ) : (
+                <p className="leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">
+                    Info Nomor KA &amp; Jam Stasiun:
+                  </strong>{" "}
+                  Kode{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    LRT60–73
+                  </strong>{" "}
+                  adalah dinasan Lin Bekasi, sedangkan{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    LRT40–53
+                  </strong>{" "}
+                  adalah Lin Cibubur (keduanya bertemu di{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    Cawang / CWG
+                  </strong>
+                  ). Jam pada JTM, HAR, CWG, dan DKAL adalah jam resmi GAPEKA;
+                  stasiun antara ditampilkan sebagai estimasi interpolasi (
+                  <code>~</code>).
+                </p>
+              )}
             </div>
           </section>
         ) : (
@@ -1188,7 +1439,9 @@ export default function LrtApp() {
                     perjalanan
                     {onlyUpcoming
                       ? " akan datang (WIB)"
-                      : " (Hari Biasa)"}{" "}
+                      : dayType === "HOLIDAY"
+                        ? " (Hari Libur)"
+                        : " (Hari Biasa)"}{" "}
                     • Sarana iE203 (6 SF)
                   </p>
                 </div>
@@ -1234,6 +1487,15 @@ export default function LrtApp() {
                         Reset Filter Lin &amp; Arah
                       </button>
                     )}
+                    {dayType === "HOLIDAY" && (
+                      <button
+                        type="button"
+                        onClick={() => handleDayTypeChange("WEEKDAY")}
+                        className="rounded-xl border border-[var(--border-soft)] bg-[var(--bg-main)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-amber-500 cursor-pointer"
+                      >
+                        Lihat Hari Biasa
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1273,7 +1535,14 @@ export default function LrtApp() {
                               <Train className="h-2.5 w-2.5" />
                               {isBekasi ? "Lin Bekasi" : "Lin Cibubur"}
                             </span>
-                            <span className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]">
+                            <span
+                              className="rounded-md border border-[var(--border-soft)] bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-primary)]"
+                              title={
+                                trip.isReconstructed
+                                  ? "No. KA rekonstruksi (jadwal Hari Libur)"
+                                  : undefined
+                              }
+                            >
                               {trip.trainNumber}
                             </span>
                             <span
@@ -1281,15 +1550,31 @@ export default function LrtApp() {
                               style={{
                                 backgroundColor: getLrtLoopColor(trip.loopCode),
                               }}
-                              title="Nomor Loop rotasi trainset harian"
+                              title={
+                                trip.isReconstructed
+                                  ? "Nomor Loop rekonstruksi harian (L1–L18)"
+                                  : "Nomor Loop rotasi trainset harian"
+                              }
                             >
                               {trip.loopCode}
                             </span>
+                            {trip.dayType === "HOLIDAY" && (
+                              <span
+                                className="rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300"
+                                title="Jadwal Hari Libur — No. KA & loop rekonstruksi"
+                              >
+                                Libur
+                              </span>
+                            )}
                             {(item.departureEstimated ||
                               item.arrivalEstimated) && (
                               <span
                                 className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
-                                title="Stasiun antara diestimasi dari jam resmi Asal, Cawang (CWG), dan Tujuan Akhir"
+                                title={
+                                  trip.dayType === "HOLIDAY"
+                                    ? "Jam berangkat asal resmi; jam CWG, stasiun antara & datang estimasi"
+                                    : "Stasiun antara diestimasi dari jam resmi Asal, Cawang (CWG), dan Tujuan Akhir"
+                                }
                               >
                                 ~Estimasi
                               </span>
@@ -1389,8 +1674,12 @@ export default function LrtApp() {
                                 <ArrowRight className="h-3.5 w-3.5 -ml-1 text-emerald-500" />
                               </div>
                               <span className="mt-1 text-center text-[10px] text-[var(--text-secondary)]">
-                                Cawang: <strong>{trip.cawangTime}</strong> •{" "}
-                                {item.toIdx - item.fromIdx} stasiun
+                                Cawang:{" "}
+                                <strong>
+                                  {trip.dayType === "HOLIDAY" ? "~" : ""}
+                                  {trip.cawangTime}
+                                </strong>{" "}
+                                • {item.toIdx - item.fromIdx} stasiun
                               </span>
                             </div>
 
@@ -1529,9 +1818,10 @@ export default function LrtApp() {
         )}
 
         <footer className="border-t border-[var(--border-soft)] pt-4 pb-6 text-center text-[11px] text-[var(--text-secondary)]">
-          Jadwal LRT Jabodebek 2 Arah (Hari Biasa • {LRT_TRIPS.length} KA PP)
-          bersumber dari GAPEKA via 168Railway • Sarana iE203 (6 kereta) • Waktu
-          Indonesia Barat (WIB)
+          Hari Biasa ({LRT_WEEKDAY_TRIPS.length} KA PP): GAPEKA via 168Railway •
+          Hari Libur ({LRT_HOLIDAY_TRIPS.length} KA arah DKAL): jam berangkat{" "}
+          lrtjabodebek.kai.id (No. KA, loop &amp; jam datang estimasi /
+          rekonstruksi) • Sarana iE203 (6 kereta) • WIB
         </footer>
       </main>
     </div>

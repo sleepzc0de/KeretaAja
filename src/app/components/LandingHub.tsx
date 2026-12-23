@@ -71,7 +71,7 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
   {
     id: "lrt",
     name: "LRT Jabodebek",
-    subtitle: "Light Rail Transit • 431 KA PP",
+    subtitle: "Light Rail Transit • 567 KA",
     routes:
       "Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) & Lin Cibubur (Harjamukti ⇄ Dukuh Atas)",
     href: "/lrt",
