@@ -10,6 +10,7 @@ interface TransportMode {
   subtitle: string;
   routes: string;
   href?: string;
+  ctaLabel?: string;
   ready: boolean;
   accentBg: string;
   accentText: string;
@@ -23,10 +24,24 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
     subtitle: "Jabodetabek • GAPEKA 2026",
     routes: "Lin Cikarang, Bogor, Rangkasbitung, Tangerang & Tanjung Priok",
     href: "/krl",
+    ctaLabel: "Buka Jadwal KRL",
     ready: true,
     accentBg: "bg-sky-500/12",
     accentText: "text-sky-600 dark:text-sky-400",
     accentBorder: "border-sky-500/30",
+  },
+  {
+    id: "ka-bandara",
+    name: "KA Bandara",
+    subtitle: "Commuter Line Basoetta • GAPEKA 2026",
+    routes:
+      "Bogor – Depok Baru – Manggarai – BNI City – Duri – Batuceper – Bandara Soetta",
+    href: "/bandara",
+    ctaLabel: "Buka Jadwal KA Bandara",
+    ready: true,
+    accentBg: "bg-purple-500/12",
+    accentText: "text-purple-600 dark:text-purple-400",
+    accentBorder: "border-purple-500/30",
   },
   {
     id: "lrt",
@@ -47,16 +62,6 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
     accentBg: "bg-emerald-500/12",
     accentText: "text-emerald-600 dark:text-emerald-400",
     accentBorder: "border-emerald-500/25",
-  },
-  {
-    id: "ka-bandara",
-    name: "KA Bandara",
-    subtitle: "Commuter Line Basoetta",
-    routes: "Manggarai – BNI City – Duri – Batuceper – Bandara Soetta",
-    ready: false,
-    accentBg: "bg-purple-500/12",
-    accentText: "text-purple-600 dark:text-purple-400",
-    accentBorder: "border-purple-500/25",
   },
 ];
 
@@ -208,7 +213,7 @@ export default function LandingHub() {
         <div className="max-w-2xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            GAPEKA 2026 • KRL Commuter Line Siap Diakses
+            GAPEKA 2026 • KRL &amp; KA Bandara Siap Diakses
           </span>
           <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
             Mau cek jadwal kereta apa hari ini?
@@ -218,8 +223,11 @@ export default function LandingHub() {
             <strong className="font-semibold text-[var(--text-primary)]">
               KRL Commuter Line
             </strong>{" "}
-            sudah tersedia lengkap, sedangkan LRT, MRT, dan KA Bandara akan
-            segera menyusul.
+            dan{" "}
+            <strong className="font-semibold text-[var(--text-primary)]">
+              KA Bandara Soekarno-Hatta
+            </strong>{" "}
+            sudah tersedia lengkap, sedangkan LRT dan MRT akan segera menyusul.
           </p>
         </div>
 
@@ -258,7 +266,7 @@ export default function LandingHub() {
                   </div>
 
                   <div className="mt-5 flex items-center justify-between border-t border-[var(--border-soft)] pt-3.5 text-xs font-semibold text-[var(--accent-primary)]">
-                    <span>Buka Jadwal KRL</span>
+                    <span>{mode.ctaLabel ?? `Buka Jadwal ${mode.name}`}</span>
                     <span className="transition-transform group-hover:translate-x-1">
                       →
                     </span>
@@ -320,7 +328,7 @@ export default function LandingHub() {
 
       {/* Footer */}
       <footer className="border-t border-[var(--border-soft)] py-4 text-center text-[11px] text-[var(--text-secondary)]">
-        Jadwal KRL mengikuti GAPEKA 2026 • LRT, MRT &amp; KA Bandara segera
+        Jadwal KRL &amp; KA Bandara mengikuti GAPEKA 2026 • LRT &amp; MRT segera
         hadir
       </footer>
     </div>
