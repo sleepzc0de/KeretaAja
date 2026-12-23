@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import DonateButton from "./DonateButton";
 
 interface TransportMode {
-  id: "krl" | "krl-jogja" | "lrt" | "mrt" | "ka-bandara";
+  id: "krl" | "krl-jogja" | "ka-bandara" | "whoosh" | "lrt" | "mrt";
   name: string;
   subtitle: string;
   routes: string;
@@ -31,16 +31,16 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
     accentBorder: "border-sky-500/30",
   },
   {
-    id: "krl-jogja",
-    name: "KRL Yogyakarta",
-    subtitle: "Commuter Line Yogya–Solo • GAPEKA 2026",
-    routes: "Yogyakarta – Lempuyangan – Klaten – Solo Balapan – Palur (13 Stasiun)",
-    href: "/krl-jogja",
-    ctaLabel: "Buka Jadwal KRL Yogyakarta",
+    id: "whoosh",
+    name: "Kereta Cepat WHOOSH",
+    subtitle: "KCIC Jakarta–Bandung • 61 KA",
+    routes: "Halim – Karawang – Padalarang – Tegalluar Summarecon",
+    href: "/whoosh",
+    ctaLabel: "Buka Jadwal WHOOSH",
     ready: true,
-    accentBg: "bg-rose-500/12",
-    accentText: "text-rose-600 dark:text-rose-400",
-    accentBorder: "border-rose-500/30",
+    accentBg: "bg-red-500/12",
+    accentText: "text-red-600 dark:text-red-400",
+    accentBorder: "border-red-500/30",
   },
   {
     id: "ka-bandara",
@@ -54,6 +54,19 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
     accentBg: "bg-purple-500/12",
     accentText: "text-purple-600 dark:text-purple-400",
     accentBorder: "border-purple-500/30",
+  },
+  {
+    id: "krl-jogja",
+    name: "KRL Yogyakarta",
+    subtitle: "Commuter Line Yogya–Solo • GAPEKA 2026",
+    routes:
+      "Yogyakarta – Lempuyangan – Klaten – Solo Balapan – Palur (13 Stasiun)",
+    href: "/krl-jogja",
+    ctaLabel: "Buka Jadwal KRL Yogyakarta",
+    ready: true,
+    accentBg: "bg-rose-500/12",
+    accentText: "text-rose-600 dark:text-rose-400",
+    accentBorder: "border-rose-500/30",
   },
   {
     id: "lrt",
@@ -92,6 +105,24 @@ function ModeIcon({ id }: { id: TransportMode["id"] }) {
         aria-hidden="true"
       >
         <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
+      </svg>
+    );
+  }
+
+  if (id === "whoosh") {
+    return (
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="h-6 w-6"
+        aria-hidden="true"
+      >
+        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
       </svg>
     );
   }
@@ -170,10 +201,10 @@ export default function LandingHub() {
             </div>
             <div>
               <p className="text-sm font-bold leading-tight tracking-tight">
-                Jadwal Kereta Perkotaan
+                Jadwal Kereta Perkotaan &amp; Cepat
               </p>
               <p className="text-[11px] text-[var(--text-secondary)]">
-                Jabodetabek &amp; Yogyakarta–Solo
+                Jabodetabek, Bandung (WHOOSH) &amp; Yogyakarta–Solo
               </p>
             </div>
           </div>
@@ -225,7 +256,8 @@ export default function LandingHub() {
         <div className="max-w-2xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            GAPEKA 2026 • KRL Jabodetabek, KRL Yogyakarta &amp; KA Bandara Aktif
+            4 Layanan Aktif • KRL Jabodetabek, WHOOSH, KA Bandara &amp; KRL
+            Yogya
           </span>
           <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
             Mau cek jadwal kereta apa hari ini?
@@ -237,11 +269,15 @@ export default function LandingHub() {
             </strong>
             ,{" "}
             <strong className="font-semibold text-[var(--text-primary)]">
-              KRL Yogyakarta–Solo–Palur
+              Kereta Cepat WHOOSH
+            </strong>
+            ,{" "}
+            <strong className="font-semibold text-[var(--text-primary)]">
+              KA Bandara Soetta
             </strong>
             , dan{" "}
             <strong className="font-semibold text-[var(--text-primary)]">
-              KA Bandara Soekarno-Hatta
+              KRL Yogyakarta–Palur
             </strong>{" "}
             sudah tersedia lengkap.
           </p>
@@ -344,8 +380,8 @@ export default function LandingHub() {
 
       {/* Footer */}
       <footer className="border-t border-[var(--border-soft)] py-4 text-center text-[11px] text-[var(--text-secondary)]">
-        Jadwal KRL Jabodetabek, KRL Yogyakarta &amp; KA Bandara mengikuti GAPEKA
-        2026 • LRT &amp; MRT segera hadir
+        Jadwal KRL Jabodetabek, KRL Yogyakarta, KA Bandara &amp; Kereta Cepat
+        WHOOSH • LRT &amp; MRT segera hadir
       </footer>
     </div>
   );
