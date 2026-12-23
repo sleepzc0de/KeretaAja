@@ -71,12 +71,15 @@ const TRANSPORT_MODES: readonly TransportMode[] = [
   {
     id: "lrt",
     name: "LRT Jabodebek",
-    subtitle: "Light Rail Transit",
-    routes: "Lin Cibubur (Harjamukti – Dukuh Atas) & Lin Bekasi",
-    ready: false,
+    subtitle: "Light Rail Transit • 431 KA PP",
+    routes:
+      "Lin Bekasi (Jati Mulya ⇄ Dukuh Atas) & Lin Cibubur (Harjamukti ⇄ Dukuh Atas)",
+    href: "/lrt",
+    ctaLabel: "Buka Jadwal LRT Jabodebek",
+    ready: true,
     accentBg: "bg-amber-500/12",
     accentText: "text-amber-600 dark:text-amber-400",
-    accentBorder: "border-amber-500/25",
+    accentBorder: "border-amber-500/30",
   },
   {
     id: "mrt",
@@ -255,9 +258,8 @@ export default function LandingHub() {
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col justify-center px-4 py-10 sm:px-6 sm:py-14">
         <div className="max-w-2xl">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-soft)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            4 Layanan Aktif • KRL Jabodetabek, WHOOSH, KA Bandara &amp; KRL
-            Yogya
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />5 Layanan
+            Aktif • KRL Jabodetabek, WHOOSH, KA Bandara &amp; KRL Yogya
           </span>
           <h1 className="mt-4 text-2xl font-extrabold tracking-tight sm:text-4xl">
             Mau cek jadwal kereta apa hari ini?
