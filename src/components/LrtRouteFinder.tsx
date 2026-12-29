@@ -15,6 +15,12 @@ import {
   type LrtDirectOption,
   type LrtTransitOption,
 } from "../lib/lrt-routing";
+import {
+  estimateLrtFare,
+  formatRupiah,
+  getIntermodalFareHints,
+  type LrtFareEstimate,
+} from "../lib/train-fares";
 
 function getDefaultDayType(): LrtDayType {
   const day = new Date().getDay();
@@ -47,6 +53,24 @@ function LineBadge({ line }: { line: LrtLineCode }) {
   );
 }
 
+function TripFareBadge({ fare }: { fare: LrtFareEstimate }) {
+  const isPeak = fare.tariffPeriod === "PEAK";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold border ${
+        isPeak
+          ? "bg-rose-50 text-rose-800 border-rose-200"
+          : "bg-teal-50 text-teal-800 border-teal-200"
+      }`}
+    >
+      <span>{formatRupiah(fare.appliedFare)}</span>
+      <span className="font-medium opacity-80">
+        • {fare.tariffPeriod === "PEAK" ? "Jam Sibuk" : fare.tariffPeriod === "HOLIDAY" ? "Libur" : "Non-Sibuk"}
+      </span>
+    </span>
+  );
+}
+
 function StationSelect({
   id,
   label,
@@ -66,7 +90,10 @@ function StationSelect({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <label
+        htmlFor={id}
+        className="text-xs font-semibold uppercase tracking-wide text-slate-500"
+      >
         {label}
       </label>
       <select
@@ -78,21 +105,24 @@ function StationSelect({
         <optgroup label="Cabang Lin Bekasi (Jati Mulya – Halim)">
           {groupedStations.bekasi.map((st) => (
             <option key={st.code} value={st.code}>
-              {st.name} ({st.code}){st.alias ? ` • ${st.alias}` : ""}
+              {st.name} ({st.code})
+              {st.alias ? ` • ${st.alias}` : ""}
             </option>
           ))}
         </optgroup>
         <optgroup label="Cabang Lin Cibubur (Harjamukti – TMII)">
           {groupedStations.cibubur.map((st) => (
             <option key={st.code} value={st.code}>
-              {st.name} ({st.code}){st.alias ? ` • ${st.alias}` : ""}
+              {st.name} ({st.code})
+              {st.alias ? ` • ${st.alias}` : ""}
             </option>
           ))}
         </optgroup>
         <optgroup label="Jalur Bersama (Cawang – Dukuh Atas BNI)">
           {groupedStations.shared.map((st) => (
             <option key={st.code} value={st.code}>
-              {st.name} ({st.code}){st.alias ? ` • ${st.alias}` : ""}
+              {st.name} ({st.code})
+              {st.alias ? ` • ${st.alias}` : ""}
             </option>
           ))}
         </optgroup>
@@ -101,12 +131,25 @@ function StationSelect({
   );
 }
 
-function DirectTripCard({ option }: { option: LrtDirectOption }) {
+function DirectTripCard({
+  option,
+  dayType,
+}: {
+  option: LrtDirectOption;
+  dayType: LrtDayType;
+}) {
   const { segment, totalDurationMinutes, isEstimated } = option;
   const { trip, fromStop, toStop, stopCount } = segment;
   const originName = LRT_STATION_MAP[fromStop.stationCode].name;
   const destName = LRT_STATION_MAP[toStop.stationCode].name;
   const loopColor = getLrtLoopColor(trip.loopCode);
+
+  const tripFare = estimateLrtFare(
+    fromStop.stationCode,
+    toStop.stationCode,
+    dayType,
+    fromStop.departureTime
+  );
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-slate-300">
@@ -126,10 +169,14 @@ function DirectTripCard({ option }: { option: LrtDirectOption }) {
             Langsung
           </span>
         </div>
-        <span className="text-xs font-semibold text-slate-600">
-          {isEstimated ? "~" : ""}
-          {totalDurationMinutes} menit • {stopCount} stasiun
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TripFareBadge fare={tripFare} />
+          <span className="text-xs font-semibold text-slate-600">
+            {isEstimated ? "~" : ""}
+            {totalDurationMinutes} mnt • {stopCount} stasiun
+          </span>
+        </div>
       </div>
 
       <div className="mt-3 flex items-center justify-between gap-4">
@@ -138,11 +185,15 @@ function DirectTripCard({ option }: { option: LrtDirectOption }) {
             {formatStopTime(fromStop.departureTime, fromStop.isEstimated)}
           </div>
           <div className="text-sm font-medium text-slate-700">{originName}</div>
-          <div className="text-xs text-slate-500">Kode: {fromStop.stationCode}</div>
+          <div className="text-xs text-slate-500">
+            Kode: {fromStop.stationCode}
+          </div>
         </div>
 
         <div className="flex flex-1 flex-col items-center px-2">
-          <div className="text-[11px] font-medium text-slate-500">{trip.relation}</div>
+          <div className="text-[11px] font-medium text-slate-500">
+            {trip.relation}
+          </div>
           <div className="my-1 flex w-full items-center">
             <div className="h-2 w-2 rounded-full bg-slate-400" />
             <div className="h-0.5 flex-1 bg-slate-300" />
@@ -158,21 +209,33 @@ function DirectTripCard({ option }: { option: LrtDirectOption }) {
             {formatStopTime(toStop.departureTime, toStop.isEstimated)}
           </div>
           <div className="text-sm font-medium text-slate-700">{destName}</div>
-          <div className="text-xs text-slate-500">Kode: {toStop.stationCode}</div>
+          <div className="text-xs text-slate-500">
+            Kode: {toStop.stationCode}
+          </div>
         </div>
       </div>
 
       {isEstimated && (
         <div className="mt-3 text-[11px] text-slate-500">
-          * Tanda <code className="font-semibold">~</code> menunjukkan waktu estimasi/interpolasi
-          {trip.isReconstructed ? " (jadwal hari libur hasil rekonstruksi)" : ""}.
+          * Tanda <code className="font-semibold">~</code> menunjukkan waktu
+          estimasi/interpolasi
+          {trip.isReconstructed
+            ? " (jadwal hari libur hasil rekonstruksi)"
+            : ""}
+          .
         </div>
       )}
     </div>
   );
 }
 
-function TransitTripCard({ option }: { option: LrtTransitOption }) {
+function TransitTripCard({
+  option,
+  dayType,
+}: {
+  option: LrtTransitOption;
+  dayType: LrtDayType;
+}) {
   const {
     leg1,
     leg2,
@@ -187,25 +250,44 @@ function TransitTripCard({ option }: { option: LrtTransitOption }) {
   const originName = LRT_STATION_MAP[leg1.fromStop.stationCode].name;
   const transitName = LRT_STATION_MAP[transitStationCode].name;
   const destName = LRT_STATION_MAP[leg2.toStop.stationCode].name;
-  const leg2Terminal = leg2.trip.line === "BEKASI" ? "Jati Mulya" : "Harjamukti";
+  const leg2Terminal =
+    leg2.trip.line === "BEKASI" ? "Jati Mulya" : "Harjamukti";
+
+  const tripFare = estimateLrtFare(
+    leg1.fromStop.stationCode,
+    leg2.toStop.stationCode,
+    dayType,
+    leg1.fromStop.departureTime
+  );
 
   return (
     <div className="rounded-2xl border border-amber-200/90 bg-white p-4 shadow-sm">
       {/* Header Ringkasan */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
             1x Transit di {transitName} ({transitStationCode})
           </span>
           <span className="text-xs font-semibold text-slate-700">
-            {formatStopTime(leg1.fromStop.departureTime, leg1.fromStop.isEstimated)} &rarr;{" "}
-            {formatStopTime(leg2.toStop.departureTime, leg2.toStop.isEstimated)}
+            {formatStopTime(
+              leg1.fromStop.departureTime,
+              leg1.fromStop.isEstimated
+            )}{" "}
+            &rarr;{" "}
+            {formatStopTime(
+              leg2.toStop.departureTime,
+              leg2.toStop.isEstimated
+            )}
           </span>
         </div>
-        <span className="text-xs font-semibold text-slate-600">
-          Total {isEstimated ? "~" : ""}
-          {totalDurationMinutes} menit
-        </span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TripFareBadge fare={tripFare} />
+          <span className="text-xs font-semibold text-slate-600">
+            Total {isEstimated ? "~" : ""}
+            {totalDurationMinutes} mnt
+          </span>
+        </div>
       </div>
 
       {/* Tahap 1 */}
@@ -228,14 +310,22 @@ function TransitTripCard({ option }: { option: LrtTransitOption }) {
         <div className="mt-2 flex items-center justify-between text-sm">
           <div>
             <span className="font-bold text-slate-900">
-              {formatStopTime(leg1.fromStop.departureTime, leg1.fromStop.isEstimated)}
+              {formatStopTime(
+                leg1.fromStop.departureTime,
+                leg1.fromStop.isEstimated
+              )}
             </span>{" "}
             <span className="text-slate-700">{originName}</span>
           </div>
-          <span className="text-xs text-slate-400">arah Dukuh Atas BNI &rarr;</span>
+          <span className="text-xs text-slate-400">
+            arah Dukuh Atas BNI &rarr;
+          </span>
           <div className="text-right">
             <span className="font-bold text-slate-900">
-              {formatStopTime(leg1.toStop.departureTime, leg1.toStop.isEstimated)}
+              {formatStopTime(
+                leg1.toStop.departureTime,
+                leg1.toStop.isEstimated
+              )}
             </span>{" "}
             <span className="text-slate-700">{transitName}</span>
           </div>
@@ -246,15 +336,16 @@ function TransitTripCard({ option }: { option: LrtTransitOption }) {
       <div className="my-2.5 flex flex-col gap-1.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/70 px-3 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-amber-950">
           <span>
-            Transit di Stasiun {transitName} ({transitStationCode}) • Pindah peron ke arah{" "}
-            {leg2Terminal}
+            Transit di Stasiun {transitName} ({transitStationCode}) • Pindah
+            peron ke arah {leg2Terminal}
           </span>
           <span className="rounded-full bg-amber-200/80 px-2 py-0.5 text-amber-950">
             Tunggu {waitMinutes} menit
           </span>
         </div>
         <p className="text-xs text-amber-900/90">
-          Tidak perlu tap out. Ikuti petunjuk lantai concourse menuju peron{" "}
+          Tidak perlu tap out (tetap 1 tarif {formatRupiah(tripFare.appliedFare)}
+          ). Ikuti petunjuk lantai concourse menuju peron{" "}
           {leg2.trip.line === "BEKASI" ? "Lin Bekasi" : "Lin Cibubur"}.
         </p>
         {waitNote && (
@@ -284,14 +375,22 @@ function TransitTripCard({ option }: { option: LrtTransitOption }) {
         <div className="mt-2 flex items-center justify-between text-sm">
           <div>
             <span className="font-bold text-slate-900">
-              {formatStopTime(leg2.fromStop.departureTime, leg2.fromStop.isEstimated)}
+              {formatStopTime(
+                leg2.fromStop.departureTime,
+                leg2.fromStop.isEstimated
+              )}
             </span>{" "}
             <span className="text-slate-700">{transitName}</span>
           </div>
-          <span className="text-xs text-slate-400">arah {leg2Terminal} &rarr;</span>
+          <span className="text-xs text-slate-400">
+            arah {leg2Terminal} &rarr;
+          </span>
           <div className="text-right">
             <span className="font-bold text-slate-900">
-              {formatStopTime(leg2.toStop.departureTime, leg2.toStop.isEstimated)}
+              {formatStopTime(
+                leg2.toStop.departureTime,
+                leg2.toStop.isEstimated
+              )}
             </span>{" "}
             <span className="text-slate-700">{destName}</span>
           </div>
@@ -314,7 +413,8 @@ function TransitTripCard({ option }: { option: LrtTransitOption }) {
           </span>
         ) : (
           <span className="font-medium text-rose-600">
-            Ini adalah kereta lanjutan terakhir dari {transitName} menuju {destName}.
+            Ini adalah kereta lanjutan terakhir dari {transitName} menuju{" "}
+            {destName}.
           </span>
         )}
         {isEstimated && <span>* Tanda ~ = jam estimasi</span>}
@@ -350,6 +450,22 @@ export default function LrtRouteFinder() {
     [originCode, destinationCode, dayType, useTimeFilter, afterTime]
   );
 
+  const fareSummary = useMemo(
+    () =>
+      estimateLrtFare(
+        originCode,
+        destinationCode,
+        dayType,
+        useTimeFilter ? afterTime : undefined
+      ),
+    [originCode, destinationCode, dayType, useTimeFilter, afterTime]
+  );
+
+  const intermodalHints = useMemo(
+    () => getIntermodalFareHints(originCode, destinationCode),
+    [originCode, destinationCode]
+  );
+
   const handleSwap = () => {
     setOriginCode(destinationCode);
     setDestinationCode(originCode);
@@ -366,10 +482,11 @@ export default function LrtRouteFinder() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              Pencarian Rute &amp; Jadwal LRT Jabodebek
+              Pencarian Rute, Jadwal &amp; Estimasi Ongkos LRT
             </h2>
             <p className="text-xs text-slate-500">
-              Otomatis mendeteksi rute langsung dan rekomendasi transit Stasiun Cawang
+              Otomatis mendeteksi transit Stasiun Cawang dan estimasi tarif Jam
+              Sibuk / Non-Sibuk
             </p>
           </div>
 
@@ -460,6 +577,100 @@ export default function LrtRouteFinder() {
         </div>
       </div>
 
+      {/* Kalkulator Estimasi Ongkos LRT Otomatis */}
+      {originCode !== destinationCode && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Estimasi Biaya Perjalanan LRT Jabodebek
+              </span>
+              <h3 className="text-base font-bold text-slate-900">
+                {LRT_STATION_MAP[originCode].name} &rarr;{" "}
+                {LRT_STATION_MAP[destinationCode].name}
+              </h3>
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+              Estimasi jarak ~{fareSummary.distanceKm} km
+            </span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {dayType === "WEEKDAY" ? (
+              <>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-rose-800">
+                    Jam Sibuk (Peak Hour)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-rose-950">
+                    {formatRupiah(fareSummary.peakFare)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-rose-900/80">
+                    Senin–Jumat • 06.00–08.59 &amp; 16.00–19.59 WIB (maks.
+                    Rp20.000)
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5">
+                  <div className="text-xs font-semibold text-teal-800">
+                    Jam Non-Sibuk (Off-Peak)
+                  </div>
+                  <div className="mt-1 text-2xl font-extrabold text-teal-950">
+                    {formatRupiah(fareSummary.offPeakFare)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-teal-900/80">
+                    Di luar jam sibuk Senin–Jumat (batas maksimal Rp10.000)
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="sm:col-span-2 rounded-xl border border-teal-200 bg-teal-50/70 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-teal-800">
+                      Tarif Akhir Pekan &amp; Hari Libur Nasional
+                    </div>
+                    <div className="mt-1 text-2xl font-extrabold text-teal-950">
+                      {formatRupiah(fareSummary.offPeakFare)}
+                    </div>
+                  </div>
+                  <span className="rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-900">
+                    Batas Maksimal Rp10.000 Sepanjang Hari
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <p className="mt-3 text-xs text-slate-600">{fareSummary.note}</p>
+
+          {/* Info Tarif Integrasi Antarmoda (Whoosh / KA Bandara / KRL) */}
+          {intermodalHints.length > 0 && (
+            <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Info Tarif Lanjutan Antarmoda di Rute Ini
+              </div>
+              {intermodalHints.map((hint) => (
+                <div
+                  key={`${hint.stationCode}-${hint.mode}`}
+                  className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-indigo-950">
+                      {hint.title}
+                    </span>
+                    <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 font-bold text-indigo-900">
+                      {hint.fareSummary}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-indigo-900/85">{hint.detail}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Info Status Rute / Panduan Transit */}
       {originCode === destinationCode ? (
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
@@ -467,16 +678,14 @@ export default function LrtRouteFinder() {
         </div>
       ) : plan.requiresTransit && plan.transitGuide ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <span className="inline-block rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
-                Beda Jalur Cabang
-              </span>
-              <h3 className="mt-1.5 text-base font-bold text-amber-950">
-                {plan.transitGuide.headline}
-              </h3>
-              <p className="mt-1 text-sm text-amber-900">{plan.boardingHint}</p>
-            </div>
+          <div>
+            <span className="inline-block rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+              Beda Jalur Cabang
+            </span>
+            <h3 className="mt-1.5 text-base font-bold text-amber-950">
+              {plan.transitGuide.headline}
+            </h3>
+            <p className="mt-1 text-sm text-amber-900">{plan.boardingHint}</p>
           </div>
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -512,7 +721,7 @@ export default function LrtRouteFinder() {
       {/* Daftar Hasil Jadwal */}
       {originCode !== destinationCode && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-800">
               Rekomendasi Keberangkatan ({totalResults} ditampilkan)
             </h3>
@@ -548,11 +757,16 @@ export default function LrtRouteFinder() {
               <TransitTripCard
                 key={`${option.leg1.trip.id}-${option.leg2.trip.id}`}
                 option={option}
+                dayType={dayType}
               />
             ))
           ) : (
             plan.directOptions.map((option) => (
-              <DirectTripCard key={option.segment.trip.id} option={option} />
+              <DirectTripCard
+                key={option.segment.trip.id}
+                option={option}
+                dayType={dayType}
+              />
             ))
           )}
         </div>
