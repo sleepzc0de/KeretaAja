@@ -1,4 +1,5 @@
 import {
+  LRT_STATIONS,
   LRT_STATION_MAP,
   type LrtDayType,
   type LrtStationCode,
@@ -75,6 +76,19 @@ function toMinutes(hhmm: string): number {
   return h * 60 + m;
 }
 
+function normalizeLookup(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/^(stasiun|kcic|krl|lrt|ka)\s+/g, "")
+    .replace(/\(.*?\)/g, "")
+    .replace(/[^a-z0-9]/g, "")
+    .trim();
+}
+
+function pairKey(a: string, b: string): string {
+  return [a, b].sort().join("-");
+}
+
 // ============================================================
 // 1. LRT JABODEBEK
 // ============================================================
@@ -114,6 +128,19 @@ export const LRT_FARE_RULES = {
   eveningPeakStartMin: 16 * 60,
   eveningPeakEndMin: 19 * 60 + 59,
 } as const;
+
+const LRT_CODE_LOOKUP: Record<string, LrtStationCode> = {};
+for (const st of LRT_STATIONS) {
+  LRT_CODE_LOOKUP[normalizeLookup(st.code)] = st.code;
+  LRT_CODE_LOOKUP[normalizeLookup(st.name)] = st.code;
+}
+
+export function resolveLrtStationCode(input: string): LrtStationCode | null {
+  if (!input) return null;
+  const upper = input.trim().toUpperCase();
+  if (upper in LRT_STATION_MAP) return upper as LrtStationCode;
+  return LRT_CODE_LOOKUP[normalizeLookup(input)] ?? null;
+}
 
 export function getLrtDistanceKm(
   originCode: LrtStationCode,
@@ -228,6 +255,18 @@ export function estimateLrtFare(
       LRT_FARE_RULES.minCardBalance
     )}.`,
   };
+}
+
+export function estimateLrtFareByCode(
+  origin: string,
+  destination: string,
+  dayType: LrtDayType,
+  departureTime?: string
+): LrtFareEstimate | null {
+  const from = resolveLrtStationCode(origin);
+  const to = resolveLrtStationCode(destination);
+  if (!from || !to) return null;
+  return estimateLrtFare(from, to, dayType, departureTime);
 }
 
 // ============================================================
@@ -443,13 +482,39 @@ export const KRL_JABODETABEK_STATION_MAP: Record<KrlStationCode, KrlStationMeta>
     {} as Record<KrlStationCode, KrlStationMeta>
   );
 
-// Jarak antarstasiun berurutan (km, pendekatan jalur rel KRL Jabodetabek)
+const KRL_CODE_LOOKUP: Record<string, KrlStationCode> = {
+  sudb: "BNC",
+  sudirmanbaru: "BNC",
+  bnisudirmanbaru: "BNC",
+  bnicity: "BNC",
+  cwg: "CW",
+  tbn: "TB",
+  bkt: "BKST",
+  bt: "BKST",
+  kldt: "KLDB",
+  cbi: "CBN",
+  bjg: "BJD",
+  telagamurni: "TLM",
+};
+
+for (const st of KRL_JABODETABEK_STATIONS) {
+  KRL_CODE_LOOKUP[normalizeLookup(st.code)] = st.code;
+  KRL_CODE_LOOKUP[normalizeLookup(st.name)] = st.code;
+}
+
+export function resolveKrlStationCode(input: string): KrlStationCode | null {
+  if (!input) return null;
+  const upper = input.trim().toUpperCase();
+  if (upper in KRL_JABODETABEK_STATION_MAP) return upper as KrlStationCode;
+  return KRL_CODE_LOOKUP[normalizeLookup(input)] ?? null;
+}
+
 const KRL_JABODETABEK_EDGES: readonly (readonly [
   KrlStationCode,
   KrlStationCode,
   number,
 ])[] = [
-  // Lin Bogor (JAKK <-> BOO = 54.2 km; MRI <-> BOO = 45.0 km)
+  // Lin Bogor
   ["JAKK", "JAY", 0.9],
   ["JAY", "MGB", 0.8],
   ["MGB", "SW", 1.1],
@@ -477,7 +542,7 @@ const KRL_JABODETABEK_EDGES: readonly (readonly [
   ["CTA", "CBN", 7.1],
   ["CBN", "NMO", 6.5],
 
-  // Lin Cikarang (MRI <-> BKS = 17.4 km; BKS <-> THB = 23.5 km)
+  // Lin Cikarang
   ["CKR", "TLM", 3.9],
   ["TLM", "CIT", 2.7],
   ["CIT", "TB", 3.4],
@@ -523,7 +588,7 @@ const KRL_JABODETABEK_EDGES: readonly (readonly [
   ["BPR", "TTI", 1.6],
   ["TTI", "TNG", 2.1],
 
-  // Lin Rangkasbitung (THB <-> RK = 72.8 km)
+  // Lin Rangkasbitung
   ["THB", "PLM", 3.2],
   ["PLM", "KBY", 3.8],
   ["KBY", "PDJ", 3.6],
@@ -601,7 +666,6 @@ export function estimateKrlJabodetabekFare(
     };
   }
 
-  // Dijkstra sederhana (82 node)
   const dist = new Map<KrlStationCode, number>();
   const prev = new Map<KrlStationCode, KrlStationCode>();
   const visited = new Set<KrlStationCode>();
@@ -638,7 +702,6 @@ export function estimateKrlJabodetabekFare(
   const rawDistance = dist.get(destinationCode) ?? 0;
   const distanceKm = Number(rawDistance.toFixed(1));
 
-  // Rekonstruksi rute untuk jumlah stasiun & stasiun transit
   const path: KrlStationCode[] = [];
   let cursor: KrlStationCode | undefined = destinationCode;
   while (cursor) {
@@ -684,6 +747,19 @@ export function estimateKrlJabodetabekFare(
   };
 }
 
+/**
+ * Menerima kode stasiun (mis. "TB", "MRI", "SUDB") maupun nama stasiun (mis. "Tambun", "Manggarai").
+ */
+export function estimateKrlJabodetabekFareByInput(
+  origin: string,
+  destination: string
+): KrlStationFareEstimate | null {
+  const from = resolveKrlStationCode(origin);
+  const to = resolveKrlStationCode(destination);
+  if (!from || !to) return null;
+  return estimateKrlJabodetabekFare(from, to);
+}
+
 // ============================================================
 // 3. KA BANDARA SOEKARNO-HATTA (COMMUTER LINE BASOETTA)
 // ============================================================
@@ -714,7 +790,11 @@ export const KA_BANDARA_STATIONS: readonly KaBandaraStationMeta[] = [
   { code: "DU", name: "Duri", alias: "Hub Lin Tangerang" },
   { code: "RW", name: "Rawa Buaya" },
   { code: "BPR", name: "Batu Ceper", alias: "Tangerang" },
-  { code: "BST", name: "Bandara Soekarno-Hatta", alias: "Terminal 1/2/3 via Skytrain" },
+  {
+    code: "BST",
+    name: "Bandara Soekarno-Hatta",
+    alias: "Terminal 1/2/3 via Skytrain",
+  },
 ];
 
 export const KA_BANDARA_STATION_MAP: Record<
@@ -728,6 +808,34 @@ export const KA_BANDARA_STATION_MAP: Record<
   {} as Record<KaBandaraStationCode, KaBandaraStationMeta>
 );
 
+const KA_BANDARA_CODE_LOOKUP: Record<string, KaBandaraStationCode> = {
+  sudb: "BNC",
+  sudirmanbaru: "BNC",
+  bnisudirmanbaru: "BNC",
+  bnicity: "BNC",
+  bandara: "BST",
+  soetta: "BST",
+  bandarasoetta: "BST",
+  soekarnohatta: "BST",
+  shia: "BST",
+  cgk: "BST",
+  batuceper: "BPR",
+};
+
+for (const st of KA_BANDARA_STATIONS) {
+  KA_BANDARA_CODE_LOOKUP[normalizeLookup(st.code)] = st.code;
+  KA_BANDARA_CODE_LOOKUP[normalizeLookup(st.name)] = st.code;
+}
+
+export function resolveKaBandaraStationCode(
+  input: string
+): KaBandaraStationCode | null {
+  if (!input) return null;
+  const upper = input.trim().toUpperCase();
+  if (upper in KA_BANDARA_STATION_MAP) return upper as KaBandaraStationCode;
+  return KA_BANDARA_CODE_LOOKUP[normalizeLookup(input)] ?? null;
+}
+
 export interface KaBandaraFareEstimate {
   originCode: KaBandaraStationCode;
   destinationCode: KaBandaraStationCode;
@@ -740,10 +848,6 @@ export interface KaBandaraFareEstimate {
   normalMinFare: number | null;
   normalMaxFare: number | null;
   note: string;
-}
-
-function pairKey(a: string, b: string): string {
-  return [a, b].sort().join("-");
 }
 
 export function estimateKaBandaraFare(
@@ -948,6 +1052,21 @@ export function estimateKaBandaraFare(
   };
 }
 
+/**
+ * Menerima kode maupun nama stasiun KA Bandara, termasuk alias "SUDB" -> "BNC".
+ */
+export function estimateKaBandaraFareByCode(
+  origin: string,
+  destination: string,
+  serviceClass: KaBandaraServiceClass = "EKSEKUTIF",
+  usePromo: boolean = true
+): KaBandaraFareEstimate | null {
+  const from = resolveKaBandaraStationCode(origin);
+  const to = resolveKaBandaraStationCode(destination);
+  if (!from || !to) return null;
+  return estimateKaBandaraFare(from, to, serviceClass, usePromo);
+}
+
 // ============================================================
 // 4. KERETA CEPAT WHOOSH (KCIC)
 // ============================================================
@@ -977,6 +1096,28 @@ export const WHOOSH_STATION_MAP: Record<WhooshStationCode, WhooshStationMeta> =
     },
     {} as Record<WhooshStationCode, WhooshStationMeta>
   );
+
+const WHOOSH_CODE_LOOKUP: Record<string, WhooshStationCode> = {
+  kw: "KRW",
+  krw: "KRW",
+  hlm: "HLM",
+  pdl: "PDL",
+  tgl: "TGL",
+  halim: "HLM",
+  karawang: "KRW",
+  padalarang: "PDL",
+  tegalluar: "TGL",
+  tegalluarsummarecon: "TGL",
+};
+
+export function resolveWhooshStationCode(
+  input: string
+): WhooshStationCode | null {
+  if (!input) return null;
+  const upper = input.trim().toUpperCase();
+  if (upper in WHOOSH_STATION_MAP) return upper as WhooshStationCode;
+  return WHOOSH_CODE_LOOKUP[normalizeLookup(input)] ?? null;
+}
 
 export interface WhooshFareEstimate {
   originCode: WhooshStationCode;
@@ -1041,7 +1182,6 @@ export function estimateWhooshFare(
     };
   }
 
-  // Ekonomi Premium (dynamic pricing)
   if (isFullJakartaBandung) {
     const isPeak = season === "PEAK_SEASON";
     return {
@@ -1084,7 +1224,6 @@ export function estimateWhooshFare(
     };
   }
 
-  // PDL-TGL
   return {
     originCode,
     destinationCode,
@@ -1095,6 +1234,21 @@ export function estimateWhooshFare(
     isEstimatedUpperClass: false,
     note: "Mulai Rp75.000 untuk rute lokal wilayah Bandung Raya (Padalarang – Tegalluar).",
   };
+}
+
+/**
+ * Menerima kode maupun nama stasiun Whoosh, termasuk alias "KW" -> "KRW".
+ */
+export function estimateWhooshFareByCode(
+  origin: string,
+  destination: string,
+  seatClass: WhooshClass = "ECONOMY_PREMIUM",
+  season: WhooshSeason = "REGULAR"
+): WhooshFareEstimate | null {
+  const from = resolveWhooshStationCode(origin);
+  const to = resolveWhooshStationCode(destination);
+  if (!from || !to) return null;
+  return estimateWhooshFare(from, to, seatClass, season);
 }
 
 // ============================================================
@@ -1152,6 +1306,30 @@ export const KRL_JOGJA_STATION_MAP: Record<
   {} as Record<KrlJogjaStationCode, KrlJogjaStationMeta>
 );
 
+const KRL_JOGJA_CODE_LOOKUP: Record<string, KrlJogjaStationCode> = {
+  jogja: "YK",
+  tugu: "YK",
+  prambanan: "BBN",
+  adisutjipto: "MGW",
+  solo: "SLO",
+  balapan: "SLO",
+  jebres: "SK",
+};
+
+for (const st of KRL_JOGJA_STATIONS) {
+  KRL_JOGJA_CODE_LOOKUP[normalizeLookup(st.code)] = st.code;
+  KRL_JOGJA_CODE_LOOKUP[normalizeLookup(st.name)] = st.code;
+}
+
+export function resolveKrlJogjaStationCode(
+  input: string
+): KrlJogjaStationCode | null {
+  if (!input) return null;
+  const upper = input.trim().toUpperCase();
+  if (upper in KRL_JOGJA_STATION_MAP) return upper as KrlJogjaStationCode;
+  return KRL_JOGJA_CODE_LOOKUP[normalizeLookup(input)] ?? null;
+}
+
 export interface KrlJogjaFareEstimate {
   originCode: KrlJogjaStationCode;
   destinationCode: KrlJogjaStationCode;
@@ -1195,6 +1373,16 @@ export function estimateKrlJogjaFare(
     fare: KRL_JOGJA_FLAT_FARE,
     note: "Tarif flat Rp8.000 berlaku untuk semua jarak di Lin Commuter Line Yogyakarta–Palur (jauh maupun dekat).",
   };
+}
+
+export function estimateKrlJogjaFareByCode(
+  origin: string,
+  destination: string
+): KrlJogjaFareEstimate | null {
+  const from = resolveKrlJogjaStationCode(origin);
+  const to = resolveKrlJogjaStationCode(destination);
+  if (!from || !to) return null;
+  return estimateKrlJogjaFare(from, to);
 }
 
 // ============================================================

@@ -23,6 +23,10 @@ import {
   formatDurationLabel,
   parseTimeToServiceMinutes,
 } from "@/lib/departure-recommendation";
+import {
+  TrainFareBadge,
+  TrainFareSummaryCard,
+} from "@/components/TrainFareBadge";
 import StationSelect from "./StationSelect";
 import TransitGuide from "./TransitGuide";
 import DonateButton from "./DonateButton";
@@ -455,6 +459,7 @@ export default function KrlApp() {
 
   const fromName = fromStation ? (STATION_MAP[fromStation] ?? fromStation) : "";
   const toName = toStation ? (STATION_MAP[toStation] ?? toStation) : "";
+  const hasDestination = Boolean(toStation && toStation !== fromStation);
   const quickStations = QUICK_STATIONS_BY_LINE[selectedLine];
 
   return (
@@ -750,8 +755,17 @@ export default function KrlApp() {
               />
             )}
 
+            {/* Ringkasan Estimasi Tarif KRL */}
+            {hasDestination && (
+              <TrainFareSummaryCard
+                mode="KRL"
+                origin={fromStation}
+                destination={toStation}
+              />
+            )}
+
             {/* Panduan Transit */}
-            {toStation && toStation !== fromStation && (
+            {hasDestination && (
               <TransitGuide
                 from={fromStation}
                 to={toStation}
@@ -774,6 +788,19 @@ export default function KrlApp() {
                       : " (sehari penuh)"}{" "}
                     • Klik tombol <strong>Komen</strong> di tiap kereta untuk
                     info live 5 menit
+                    {!hasDestination && (
+                      <>
+                        {" "}
+                        • Pilih stasiun tujuan untuk estimasi tarif (
+                        <Link
+                          href="/tarif"
+                          className="font-semibold text-[var(--accent-primary)] underline underline-offset-2"
+                        >
+                          cek tarif
+                        </Link>
+                        )
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -905,6 +932,13 @@ export default function KrlApp() {
                                   <span className="rounded-md bg-[var(--bg-main)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
                                     {item.ketCode}
                                   </span>
+                                )}
+                                {hasDestination && (
+                                  <TrainFareBadge
+                                    mode="KRL"
+                                    origin={fromStation}
+                                    destination={toStation}
+                                  />
                                 )}
                               </div>
 

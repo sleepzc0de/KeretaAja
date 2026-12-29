@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   KeyboardEvent,
@@ -45,6 +45,10 @@ import {
   formatDurationLabel,
   parseTimeToServiceMinutes,
 } from "@/lib/departure-recommendation";
+import {
+  TrainFareBadge,
+  TrainFareSummaryCard,
+} from "@/components/TrainFareBadge";
 import DonateButton from "./DonateButton";
 import TrainComments, { CommentQuotaState } from "./TrainComments";
 import {
@@ -1149,6 +1153,15 @@ export default function BandaraApp() {
               />
             )}
 
+            {/* Ringkasan Estimasi Tarif KA Bandara */}
+            {toStation && toStation !== fromStation && (
+              <TrainFareSummaryCard
+                mode="KA_BANDARA"
+                origin={fromStation}
+                destination={toStation}
+              />
+            )}
+
             {/* Daftar Jadwal */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1166,6 +1179,19 @@ export default function BandaraApp() {
                       ? " akan datang (WIB)"
                       : " (sehari penuh)"}{" "}
                     • Sarana EA203 (6 SF)
+                    {!toStation && (
+                      <>
+                        {" "}
+                        • Tarif di tiap kartu sesuai stasiun akhir (
+                        <Link
+                          href="/tarif"
+                          className="font-semibold text-sky-600 underline underline-offset-2 dark:text-sky-400"
+                        >
+                          cek tarif
+                        </Link>
+                        )
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -1282,6 +1308,11 @@ export default function BandaraApp() {
                                 {countdown.label}
                               </span>
                             )}
+                            <TrainFareBadge
+                              mode="KA_BANDARA"
+                              origin={fromStation}
+                              destination={destStopCode}
+                            />
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">

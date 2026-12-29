@@ -43,6 +43,10 @@ import {
   formatDurationLabel,
   parseTimeToServiceMinutes,
 } from "@/lib/departure-recommendation";
+import {
+  TrainFareBadge,
+  TrainFareSummaryCard,
+} from "@/components/TrainFareBadge";
 import DonateButton from "./DonateButton";
 import TrainComments, { CommentQuotaState } from "./TrainComments";
 import {
@@ -61,6 +65,12 @@ interface MatchedWhooshSchedule {
   departureTime: string;
   arrivalTime: string;
   durationMinutes: number | null;
+}
+
+function toWhooshFareCode(code: WhooshStationCode): string {
+  if (code === "KW") return "KRW";
+  if (code === "TGR") return "TGL";
+  return code;
 }
 
 function formatWibClock(date: Date): string {
@@ -1071,6 +1081,15 @@ export default function WhooshApp() {
               />
             )}
 
+            {/* Ringkasan Estimasi Tarif WHOOSH */}
+            {toStation && toStation !== fromStation && (
+              <TrainFareSummaryCard
+                mode="WHOOSH"
+                origin={toWhooshFareCode(fromStation)}
+                destination={toWhooshFareCode(toStation)}
+              />
+            )}
+
             {/* Daftar Jadwal */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1088,6 +1107,19 @@ export default function WhooshApp() {
                       ? " akan datang (WIB)"
                       : " (sehari penuh)"}{" "}
                     • CRRC KCIC400AF (8 kereta)
+                    {!toStation && (
+                      <>
+                        {" "}
+                        • Tarif di tiap kartu sesuai stasiun akhir (
+                        <Link
+                          href="/tarif"
+                          className="font-semibold text-red-600 underline underline-offset-2 dark:text-red-400"
+                        >
+                          cek tarif
+                        </Link>
+                        )
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -1202,6 +1234,11 @@ export default function WhooshApp() {
                                 {countdown.label}
                               </span>
                             )}
+                            <TrainFareBadge
+                              mode="WHOOSH"
+                              origin={toWhooshFareCode(fromStation)}
+                              destination={toWhooshFareCode(destStopCode)}
+                            />
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">

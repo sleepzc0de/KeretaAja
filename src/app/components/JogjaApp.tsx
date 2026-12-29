@@ -41,6 +41,10 @@ import {
   findBestDepartureIndex,
   formatDurationLabel,
 } from "@/lib/departure-recommendation";
+import {
+  TrainFareBadge,
+  TrainFareSummaryCard,
+} from "@/components/TrainFareBadge";
 import DonateButton from "./DonateButton";
 import TrainComments, { CommentQuotaState } from "./TrainComments";
 import {
@@ -1093,6 +1097,15 @@ export default function JogjaApp() {
               />
             )}
 
+            {/* Ringkasan Estimasi Tarif KRL Yogyakarta */}
+            {toStation && toStation !== fromStation && (
+              <TrainFareSummaryCard
+                mode="KRL_JOGJA"
+                origin={fromStation}
+                destination={toStation}
+              />
+            )}
+
             {/* Daftar Jadwal */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1110,6 +1123,19 @@ export default function JogjaApp() {
                       ? " akan datang (WIB)"
                       : " (sehari penuh)"}{" "}
                     • Formasi 8 SF
+                    {!toStation && (
+                      <>
+                        {" "}
+                        • Tarif flat KRL Jogja (
+                        <Link
+                          href="/tarif"
+                          className="font-semibold text-rose-600 underline underline-offset-2 dark:text-rose-400"
+                        >
+                          cek tarif
+                        </Link>
+                        )
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -1216,6 +1242,11 @@ export default function JogjaApp() {
                                 {countdown.label}
                               </span>
                             )}
+                            <TrainFareBadge
+                              mode="KRL_JOGJA"
+                              origin={fromStation}
+                              destination={destStopCode}
+                            />
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5">
