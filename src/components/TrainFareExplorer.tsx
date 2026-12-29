@@ -9,14 +9,36 @@ import {
 } from "../lib/lrt-schedules";
 import {
   ALL_TRAIN_FARE_ROUTES,
+  KA_BANDARA_STATIONS,
+  KA_BANDARA_STATION_MAP,
   KRL_FARE_RULES,
+  KRL_JABODETABEK_STATIONS,
+  KRL_JABODETABEK_STATION_MAP,
+  KRL_JOGJA_FLAT_FARE,
+  KRL_JOGJA_STATIONS,
+  KRL_JOGJA_STATION_MAP,
   LRT_FARE_RULES,
   TRAIN_MODE_FARE_SUMMARIES,
+  WHOOSH_STATIONS,
+  WHOOSH_STATION_MAP,
   calculateKrlFare,
+  estimateKaBandaraFare,
+  estimateKrlJabodetabekFare,
+  estimateKrlJogjaFare,
   estimateLrtFare,
+  estimateWhooshFare,
+  formatFareRange,
   formatRupiah,
+  type KaBandaraServiceClass,
+  type KaBandaraStationCode,
+  type KrlJogjaStationCode,
+  type KrlLineGroup,
+  type KrlStationCode,
   type TrainFareRouteItem,
   type TrainModeCode,
+  type WhooshClass,
+  type WhooshSeason,
+  type WhooshStationCode,
 } from "../lib/train-fares";
 
 type ModeFilter = "ALL" | TrainModeCode;
@@ -27,15 +49,17 @@ const MODE_LABELS: Record<ModeFilter, string> = {
   ALL: "Semua Moda",
   KRL: "KRL Jabodetabek",
   LRT: "LRT Jabodebek",
+  KA_BANDARA: "KA Bandara Soetta",
   WHOOSH: "Whoosh",
-  KA_BANDARA: "KA Bandara",
+  KRL_JOGJA: "KRL Yogyakarta",
 };
 
 const MODE_BADGE_STYLES: Record<TrainModeCode, string> = {
   KRL: "bg-red-100 text-red-800 border-red-200",
   LRT: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  WHOOSH: "bg-indigo-100 text-indigo-800 border-indigo-200",
   KA_BANDARA: "bg-sky-100 text-sky-800 border-sky-200",
+  WHOOSH: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  KRL_JOGJA: "bg-orange-100 text-orange-800 border-orange-200",
 };
 
 const PRICING_BADGE: Record<
@@ -58,33 +82,81 @@ const PRICING_BADGE: Record<
     label: "Promo",
     className: "bg-amber-100 text-amber-900",
   },
+  FLAT: {
+    label: "Tarif Flat",
+    className: "bg-orange-100 text-orange-900",
+  },
+};
+
+const KRL_LINE_LABELS: Record<KrlLineGroup, string> = {
+  BOGOR: "Lin Bogor & Nambo",
+  CIKARANG: "Lin Cikarang / Lingkar Kota",
+  RANGKASBITUNG: "Lin Rangkasbitung",
+  TANGERANG: "Lin Tangerang",
+  TANJUNG_PRIOK: "Lin Tanjung Priok",
 };
 
 const KRL_PRESETS = [
-  { label: "≤ 25 km (Bekasi – Tanah Abang)", km: 23.5 },
-  { label: "26,6 km (Bekasi – Jakarta Kota)", km: 26.6 },
-  { label: "62,4 km (Bogor – Bekasi)", km: 62.4 },
-  { label: "72,8 km (Tanah Abang – Rangkasbitung)", km: 72.8 },
+  { label: "Bekasi – Tanah Abang", origin: "BKS", dest: "THB" },
+  { label: "Bekasi – Jakarta Kota", origin: "BKS", dest: "JAKK" },
+  { label: "Bogor – Bekasi", origin: "BOO", dest: "BKS" },
+  { label: "Tanah Abang – Rangkasbitung", origin: "THB", dest: "RK" },
 ] as const;
 
-function formatFareRange(minFare: number, maxFare: number): string {
-  if (minFare === maxFare) return formatRupiah(minFare);
-  return `${formatRupiah(minFare)} – ${formatRupiah(maxFare)}`;
-}
-
 export default function TrainFareExplorer() {
+  // Tab Kalkulator Aktif (Semua 5 Moda)
+  const [calcMode, setCalcMode] = useState<TrainModeCode>("KRL");
+
   // State Filter & Tabel
   const [selectedMode, setSelectedMode] = useState<ModeFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [sortBy, setSortBy] = useState<SortOption>("DEFAULT");
 
-  // State Kalkulator KRL
+  // 1. State KRL Jabodetabek
+  const [krlInputMode, setKrlInputMode] = useState<"STATION" | "DISTANCE">(
+    "STATION"
+  );
+  const [krlOrigin, setKrlOrigin] = useState<KrlStationCode>("BKS");
+  const [krlDest, setKrlDest] = useState<KrlStationCode>("THB");
   const [krlDistanceKm, setKrlDistanceKm] = useState<number>(25);
 
-  // State Kalkulator LRT
+  // 2. State LRT Jabodebek
   const [lrtOrigin, setLrtOrigin] = useState<LrtStationCode>("DKAL");
   const [lrtDest, setLrtDest] = useState<LrtStationCode>("HAL");
   const [lrtPeriod, setLrtPeriod] = useState<LrtPeriodChoice>("PEAK");
+
+  // 3. State KA Bandara Soetta
+  const [kabOrigin, setKabOrigin] = useState<KaBandaraStationCode>("BNC");
+  const [kabDest, setKabDest] = useState<KaBandaraStationCode>("BST");
+  const [kabClass, setKabClass] = useState<KaBandaraServiceClass>("EKSEKUTIF");
+  const [kabUsePromo, setKabUsePromo] = useState<boolean>(true);
+
+  // 4. State Whoosh
+  const [whooshOrigin, setWhooshOrigin] = useState<WhooshStationCode>("HLM");
+  const [whooshDest, setWhooshDest] = useState<WhooshStationCode>("PDL");
+  const [whooshClass, setWhooshClass] =
+    useState<WhooshClass>("ECONOMY_PREMIUM");
+  const [whooshSeason, setWhooshSeason] = useState<WhooshSeason>("REGULAR");
+
+  // 5. State KRL Yogyakarta
+  const [jogjaOrigin, setJogjaOrigin] = useState<KrlJogjaStationCode>("YK");
+  const [jogjaDest, setJogjaDest] = useState<KrlJogjaStationCode>("SLO");
+
+  // Grup Stasiun
+  const groupedKrlStations = useMemo(() => {
+    const groups: Record<KrlLineGroup, typeof KRL_JABODETABEK_STATIONS[number][]> =
+      {
+        BOGOR: [],
+        CIKARANG: [],
+        RANGKASBITUNG: [],
+        TANGERANG: [],
+        TANJUNG_PRIOK: [],
+      };
+    for (const st of KRL_JABODETABEK_STATIONS) {
+      groups[st.line].push(st);
+    }
+    return groups;
+  }, []);
 
   const groupedLrtStations = useMemo(
     () => ({
@@ -95,13 +167,18 @@ export default function TrainFareExplorer() {
     []
   );
 
-  // Kalkulasi KRL
-  const krlFare = useMemo(
+  // Kalkulasi Tiap Moda
+  const krlStationEstimate = useMemo(
+    () => estimateKrlJabodetabekFare(krlOrigin, krlDest),
+    [krlOrigin, krlDest]
+  );
+
+  const krlManualFare = useMemo(
     () => calculateKrlFare(krlDistanceKm),
     [krlDistanceKm]
   );
 
-  const krlExtraSteps =
+  const krlManualExtraSteps =
     krlDistanceKm > KRL_FARE_RULES.baseDistanceKm
       ? Math.ceil(
           (krlDistanceKm - KRL_FARE_RULES.baseDistanceKm) /
@@ -109,7 +186,6 @@ export default function TrainFareExplorer() {
         )
       : 0;
 
-  // Kalkulasi LRT
   const lrtFare = useMemo(() => {
     if (lrtPeriod === "HOLIDAY") {
       return estimateLrtFare(lrtOrigin, lrtDest, "HOLIDAY");
@@ -118,13 +194,30 @@ export default function TrainFareExplorer() {
     return estimateLrtFare(lrtOrigin, lrtDest, "WEEKDAY", sampleTime);
   }, [lrtOrigin, lrtDest, lrtPeriod]);
 
+  const kabFare = useMemo(
+    () => estimateKaBandaraFare(kabOrigin, kabDest, kabClass, kabUsePromo),
+    [kabOrigin, kabDest, kabClass, kabUsePromo]
+  );
+
+  const whooshFare = useMemo(
+    () => estimateWhooshFare(whooshOrigin, whooshDest, whooshClass, whooshSeason),
+    [whooshOrigin, whooshDest, whooshClass, whooshSeason]
+  );
+
+  const jogjaFare = useMemo(
+    () => estimateKrlJogjaFare(jogjaOrigin, jogjaDest),
+    [jogjaOrigin, jogjaDest]
+  );
+
   // Filter ringkasan moda
   const filteredSummaries = useMemo(() => {
     if (selectedMode === "ALL") return TRAIN_MODE_FARE_SUMMARIES;
-    return TRAIN_MODE_FARE_SUMMARIES.filter((item) => item.mode === selectedMode);
+    return TRAIN_MODE_FARE_SUMMARIES.filter(
+      (item) => item.mode === selectedMode
+    );
   }, [selectedMode]);
 
-  // Filter & urutkan daftar rute
+  // Filter & urutkan tabel rute
   const filteredRoutes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -148,14 +241,9 @@ export default function TrainFareExplorer() {
     return list;
   }, [selectedMode, searchQuery, sortBy]);
 
-  const handleSwapLrt = () => {
-    setLrtOrigin(lrtDest);
-    setLrtDest(lrtOrigin);
-  };
-
   return (
     <div className="space-y-8">
-      {/* BAGIAN 1: KALKULATOR TARIF KRL & LRT */}
+      {/* BAGIAN 1: KALKULATOR ESTIMASI BIAYA SEMUA 5 MODA */}
       <section aria-labelledby="kalkulator-tarif-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -163,11 +251,11 @@ export default function TrainFareExplorer() {
               id="kalkulator-tarif-heading"
               className="text-lg font-bold text-slate-900"
             >
-              Kalkulator Estimasi Tarif KRL &amp; LRT Jabodebek
+              Kalkulator Estimasi Biaya Perjalanan (Semua Moda)
             </h2>
             <p className="text-xs text-slate-500">
-              Hitung perkiraan biaya perjalanan komuter berdasarkan jarak tempuh
-              dan waktu operasional.
+              Pilih moda kereta lalu tentukan stasiun asal dan tujuan untuk
+              melihat estimasi tarifnya.
             </p>
           </div>
           <Link
@@ -178,128 +266,288 @@ export default function TrainFareExplorer() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          {/* Kalkulator KRL */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
-                  KRL Commuter Line
-                </span>
-                <span className="text-xs font-medium text-slate-500">
-                  Maks. {formatRupiah(KRL_FARE_RULES.maxFare)}
-                </span>
-              </div>
-
-              <h3 className="mt-2.5 text-base font-bold text-slate-900">
-                Kalkulator Tarif KRL (Per Jarak)
-              </h3>
-
-              <div className="mt-4">
-                <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                  <label htmlFor="krl-distance-range">Jarak Tempuh</label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      id="krl-distance-number"
-                      type="number"
-                      min={1}
-                      max={125}
-                      step={0.5}
-                      value={krlDistanceKm}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        if (!Number.isNaN(val)) {
-                          setKrlDistanceKm(Math.min(125, Math.max(1, val)));
-                        }
-                      }}
-                      className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-right text-xs font-bold text-slate-900"
-                    />
-                    <span>km</span>
-                  </div>
-                </div>
-
-                <input
-                  id="krl-distance-range"
-                  type="range"
-                  min={1}
-                  max={125}
-                  step={1}
-                  value={Math.round(krlDistanceKm)}
-                  onChange={(e) => setKrlDistanceKm(Number(e.target.value))}
-                  className="mt-2.5 w-full accent-red-600"
-                />
-
-                <div className="mt-1 flex justify-between text-[11px] text-slate-400">
-                  <span>1 km</span>
-                  <span>25 km</span>
-                  <span>65 km</span>
-                  <span>125 km</span>
-                </div>
-              </div>
-
-              {/* Preset Rute KRL */}
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {KRL_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setKrlDistanceKm(preset.km)}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                      krlDistanceKm === preset.km
-                        ? "border-red-300 bg-red-50 text-red-900"
-                        : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Hasil KRL */}
-            <div className="mt-5 rounded-xl border border-red-200 bg-red-50/70 p-4">
-              <div className="flex items-end justify-between gap-2">
-                <div>
-                  <div className="text-xs font-semibold text-red-800">
-                    Estimasi Tarif KRL
-                  </div>
-                  <div className="mt-0.5 text-2xl font-extrabold text-red-950">
-                    {formatRupiah(krlFare)}
-                  </div>
-                </div>
-                <span className="text-right text-[11px] text-red-900/80">
-                  {krlExtraSteps === 0
-                    ? "Masuk 25 km pertama"
-                    : `25 km awal + ${krlExtraSteps}×10 km`}
-                </span>
-              </div>
-              <p className="mt-2 text-[11px] text-red-900/80">
-                Skema: {formatRupiah(KRL_FARE_RULES.baseFareFirst25Km)} (25 km
-                pertama) + {formatRupiah(KRL_FARE_RULES.perAdditional10Km)} / 10
-                km berikutnya.
-              </p>
-            </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {/* Tab Pilihan 5 Moda */}
+          <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-4">
+            {(
+              [
+                "KRL",
+                "LRT",
+                "KA_BANDARA",
+                "WHOOSH",
+                "KRL_JOGJA",
+              ] as readonly TrainModeCode[]
+            ).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setCalcMode(mode)}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                  calcMode === mode
+                    ? "border-slate-900 bg-slate-900 text-white shadow-sm"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                {MODE_LABELS[mode]}
+              </button>
+            ))}
           </div>
 
-          {/* Kalkulator LRT Jabodebek */}
-          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div>
-              <div className="flex items-center justify-between gap-2">
+          {/* 1. KALKULATOR KRL JABODETABEK */}
+          {calcMode === "KRL" && (
+            <div className="mt-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="inline-flex rounded-full border border-red-200 bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-800">
+                    KRL Commuter Line Jabodetabek
+                  </span>
+                  <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                    Estimasi Tarif Progresif ({formatRupiah(KRL_FARE_RULES.baseFareFirst25Km)} –{" "}
+                    {formatRupiah(KRL_FARE_RULES.maxFare)})
+                  </h3>
+                </div>
+
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setKrlInputMode("STATION")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      krlInputMode === "STATION"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    Pilih Stasiun
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKrlInputMode("DISTANCE")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      krlInputMode === "DISTANCE"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    Input Jarak (km)
+                  </button>
+                </div>
+              </div>
+
+              {krlInputMode === "STATION" ? (
+                <>
+                  <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
+                    <div>
+                      <label
+                        htmlFor="krl-origin"
+                        className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                      >
+                        Stasiun Asal
+                      </label>
+                      <select
+                        id="krl-origin"
+                        value={krlOrigin}
+                        onChange={(e) =>
+                          setKrlOrigin(e.target.value as KrlStationCode)
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                      >
+                        {(
+                          Object.keys(KRL_LINE_LABELS) as KrlLineGroup[]
+                        ).map((line) => (
+                          <optgroup key={line} label={KRL_LINE_LABELS[line]}>
+                            {groupedKrlStations[line].map((st) => (
+                              <option key={st.code} value={st.code}>
+                                {st.name} ({st.code})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKrlOrigin(krlDest);
+                        setKrlDest(krlOrigin);
+                      }}
+                      title="Tukar stasiun KRL"
+                      className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      ⇄
+                    </button>
+
+                    <div>
+                      <label
+                        htmlFor="krl-dest"
+                        className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                      >
+                        Stasiun Tujuan
+                      </label>
+                      <select
+                        id="krl-dest"
+                        value={krlDest}
+                        onChange={(e) =>
+                          setKrlDest(e.target.value as KrlStationCode)
+                        }
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                      >
+                        {(
+                          Object.keys(KRL_LINE_LABELS) as KrlLineGroup[]
+                        ).map((line) => (
+                          <optgroup key={line} label={KRL_LINE_LABELS[line]}>
+                            {groupedKrlStations[line].map((st) => (
+                              <option key={st.code} value={st.code}>
+                                {st.name} ({st.code})
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Preset Rute Populer */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {KRL_PRESETS.map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setKrlOrigin(preset.origin);
+                          setKrlDest(preset.dest);
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                          krlOrigin === preset.origin && krlDest === preset.dest
+                            ? "border-red-300 bg-red-50 text-red-900"
+                            : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="rounded-xl border border-red-200 bg-red-50/70 p-4">
+                    {krlOrigin === krlDest ? (
+                      <p className="text-xs font-medium text-slate-700">
+                        {krlStationEstimate.note}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-end justify-between gap-2">
+                          <div>
+                            <div className="text-xs font-semibold text-red-800">
+                              {KRL_JABODETABEK_STATION_MAP[krlOrigin].name}{" "}
+                              &rarr; {KRL_JABODETABEK_STATION_MAP[krlDest].name}
+                            </div>
+                            <div className="mt-0.5 text-3xl font-extrabold text-red-950">
+                              {formatRupiah(krlStationEstimate.fare)}
+                            </div>
+                          </div>
+                          <div className="text-right text-xs text-red-900/85">
+                            <div className="font-semibold">
+                              Estimasi ~{krlStationEstimate.distanceKm} km •{" "}
+                              {krlStationEstimate.stopCount} stasiun
+                            </div>
+                            <div className="text-[11px]">
+                              {krlStationEstimate.extraSteps === 0
+                                ? "Masuk 25 km pertama"
+                                : `25 km awal + ${krlStationEstimate.extraSteps}×10 km`}
+                            </div>
+                          </div>
+                        </div>
+
+                        {krlStationEstimate.transitHints.map((hint, idx) => (
+                          <div
+                            key={idx}
+                            className="mt-2.5 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-950"
+                          >
+                            {hint}
+                          </div>
+                        ))}
+
+                        <p className="mt-2 text-[11px] text-red-900/80">
+                          {krlStationEstimate.note}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                      <label htmlFor="krl-distance-range">Jarak Tempuh</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="krl-distance-number"
+                          type="number"
+                          min={1}
+                          max={125}
+                          step={0.5}
+                          value={krlDistanceKm}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (!Number.isNaN(val)) {
+                              setKrlDistanceKm(Math.min(125, Math.max(1, val)));
+                            }
+                          }}
+                          className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-right text-xs font-bold text-slate-900"
+                        />
+                        <span>km</span>
+                      </div>
+                    </div>
+
+                    <input
+                      id="krl-distance-range"
+                      type="range"
+                      min={1}
+                      max={125}
+                      step={1}
+                      value={Math.round(krlDistanceKm)}
+                      onChange={(e) => setKrlDistanceKm(Number(e.target.value))}
+                      className="mt-2.5 w-full accent-red-600"
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-red-200 bg-red-50/70 p-4">
+                    <div className="flex items-end justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-red-800">
+                          Estimasi Tarif KRL ({krlDistanceKm} km)
+                        </div>
+                        <div className="mt-0.5 text-3xl font-extrabold text-red-950">
+                          {formatRupiah(krlManualFare)}
+                        </div>
+                      </div>
+                      <span className="text-xs text-red-900/80">
+                        {krlManualExtraSteps === 0
+                          ? "Masuk 25 km pertama"
+                          : `25 km awal + ${krlManualExtraSteps}×10 km`}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* 2. KALKULATOR LRT JABODEBEK */}
+          {calcMode === "LRT" && (
+            <div className="mt-4 space-y-4">
+              <div>
                 <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
                   LRT Jabodebek
                 </span>
-                <span className="text-xs font-medium text-slate-500">
-                  Peak maks. {formatRupiah(LRT_FARE_RULES.peakCap)} • Off-Peak{" "}
-                  {formatRupiah(LRT_FARE_RULES.offPeakCap)}
-                </span>
+                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                  Estimasi Tarif Progresif (Peak maks.{" "}
+                  {formatRupiah(LRT_FARE_RULES.peakCap)} • Off-Peak/Libur{" "}
+                  {formatRupiah(LRT_FARE_RULES.offPeakCap)})
+                </h3>
               </div>
 
-              <h3 className="mt-2.5 text-base font-bold text-slate-900">
-                Kalkulator Tarif LRT (Antarstasiun)
-              </h3>
-
-              {/* Pilihan Stasiun LRT */}
-              <div className="mt-3 grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
+              <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
                 <div>
                   <label
                     htmlFor="calc-lrt-origin"
@@ -313,7 +561,7 @@ export default function TrainFareExplorer() {
                     onChange={(e) =>
                       setLrtOrigin(e.target.value as LrtStationCode)
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
                   >
                     <optgroup label="Cabang Bekasi">
                       {groupedLrtStations.bekasi.map((st) => (
@@ -341,9 +589,12 @@ export default function TrainFareExplorer() {
 
                 <button
                   type="button"
-                  onClick={handleSwapLrt}
-                  title="Tukar stasiun"
-                  className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  onClick={() => {
+                    setLrtOrigin(lrtDest);
+                    setLrtDest(lrtOrigin);
+                  }}
+                  title="Tukar stasiun LRT"
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
                 >
                   ⇄
                 </button>
@@ -361,7 +612,7 @@ export default function TrainFareExplorer() {
                     onChange={(e) =>
                       setLrtDest(e.target.value as LrtStationCode)
                     }
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900"
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
                   >
                     <optgroup label="Cabang Bekasi">
                       {groupedLrtStations.bekasi.map((st) => (
@@ -388,20 +639,19 @@ export default function TrainFareExplorer() {
                 </div>
               </div>
 
-              {/* Pilihan Periode Waktu LRT */}
-              <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
                 {(
                   [
-                    { id: "PEAK", label: "Jam Sibuk" },
-                    { id: "OFF_PEAK", label: "Non-Sibuk" },
-                    { id: "HOLIDAY", label: "Hari Libur" },
+                    { id: "PEAK", label: "Jam Sibuk (Sen–Jum)" },
+                    { id: "OFF_PEAK", label: "Non-Sibuk (Sen–Jum)" },
+                    { id: "HOLIDAY", label: "Akhir Pekan / Libur" },
                   ] as const
                 ).map((period) => (
                   <button
                     key={period.id}
                     type="button"
                     onClick={() => setLrtPeriod(period.id)}
-                    className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-lg px-2 py-2 text-xs font-semibold transition ${
                       lrtPeriod === period.id
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-600 hover:text-slate-900"
@@ -411,83 +661,513 @@ export default function TrainFareExplorer() {
                   </button>
                 ))}
               </div>
-            </div>
 
-            {/* Hasil LRT */}
-            <div
-              className={`mt-5 rounded-xl border p-4 ${
-                lrtOrigin === lrtDest
-                  ? "border-slate-200 bg-slate-50"
-                  : lrtPeriod === "PEAK"
-                    ? "border-rose-200 bg-rose-50/70"
-                    : "border-emerald-200 bg-emerald-50/70"
-              }`}
-            >
-              {lrtOrigin === lrtDest ? (
-                <p className="text-xs font-medium text-slate-600">
-                  {lrtFare.note}
-                </p>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-end justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-700">
-                        {LRT_STATION_MAP[lrtOrigin].name} &rarr;{" "}
-                        {LRT_STATION_MAP[lrtDest].name} ({lrtFare.periodLabel})
+              <div
+                className={`rounded-xl border p-4 ${
+                  lrtOrigin === lrtDest
+                    ? "border-slate-200 bg-slate-50"
+                    : lrtPeriod === "PEAK"
+                      ? "border-rose-200 bg-rose-50/70"
+                      : "border-emerald-200 bg-emerald-50/70"
+                }`}
+              >
+                {lrtOrigin === lrtDest ? (
+                  <p className="text-xs font-medium text-slate-600">
+                    {lrtFare.note}
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-700">
+                          {LRT_STATION_MAP[lrtOrigin].name} &rarr;{" "}
+                          {LRT_STATION_MAP[lrtDest].name} ({lrtFare.periodLabel})
+                        </div>
+                        <div className="mt-0.5 text-3xl font-extrabold text-slate-950">
+                          {formatRupiah(lrtFare.appliedFare)}
+                        </div>
                       </div>
-                      <div className="mt-0.5 text-2xl font-extrabold text-slate-950">
-                        {formatRupiah(lrtFare.appliedFare)}
+                      <div className="text-right text-xs text-slate-600">
+                        <div>Estimasi jarak ~{lrtFare.distanceKm} km</div>
+                        {lrtFare.isCapped && (
+                          <span className="font-semibold text-emerald-700">
+                            Terkena batas tarif maks.
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <div className="text-right text-[11px] text-slate-600">
-                      <div>Estimasi jarak ~{lrtFare.distanceKm} km</div>
-                      {lrtFare.isCapped && (
-                        <span className="font-semibold text-emerald-700">
-                          Terkena batas tarif maks.
+
+                    {lrtFare.requiresTransit && (
+                      <div className="mt-2.5 rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-950">
+                        Wajib transit di Stasiun Cawang (CWG) — tanpa tap out,
+                        tetap dihitung 1 tarif.
+                      </div>
+                    )}
+
+                    <p className="mt-2 text-[11px] text-slate-600">
+                      {lrtFare.note}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 3. KALKULATOR KA BANDARA SOETTA */}
+          {calcMode === "KA_BANDARA" && (
+            <div className="mt-4 space-y-4">
+              <div>
+                <span className="inline-flex rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
+                  KA Bandara Soekarno-Hatta (Basoetta)
+                </span>
+                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                  Estimasi Tarif per Relasi (Termasuk Bogor &amp; Depok Baru)
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
+                <div>
+                  <label
+                    htmlFor="kab-origin"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Asal
+                  </label>
+                  <select
+                    id="kab-origin"
+                    value={kabOrigin}
+                    onChange={(e) =>
+                      setKabOrigin(e.target.value as KaBandaraStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {KA_BANDARA_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKabOrigin(kabDest);
+                    setKabDest(kabOrigin);
+                  }}
+                  title="Tukar stasiun KA Bandara"
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  ⇄
+                </button>
+
+                <div>
+                  <label
+                    htmlFor="kab-dest"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Tujuan
+                  </label>
+                  <select
+                    id="kab-dest"
+                    value={kabDest}
+                    onChange={(e) =>
+                      setKabDest(e.target.value as KaBandaraStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {KA_BANDARA_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setKabClass("EKSEKUTIF")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      kabClass === "EKSEKUTIF"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    Kelas Eksekutif
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKabClass("PREMIUM")}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      kabClass === "PREMIUM"
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-600"
+                    }`}
+                  >
+                    Premium (Jika Tersedia)
+                  </button>
+                </div>
+
+                {kabFare.promoAvailable && (
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950">
+                    <input
+                      type="checkbox"
+                      checked={kabUsePromo}
+                      onChange={(e) => setKabUsePromo(e.target.checked)}
+                      className="h-4 w-4 rounded border-amber-300"
+                    />
+                    Gunakan Tarif Promo (s.d. awal Jan 2027)
+                  </label>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4">
+                {kabFare.hasOfficialReference &&
+                kabFare.minFare !== null &&
+                kabFare.maxFare !== null ? (
+                  <>
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-sky-900">
+                          {KA_BANDARA_STATION_MAP[kabOrigin].name} &rarr;{" "}
+                          {KA_BANDARA_STATION_MAP[kabDest].name} (
+                          {kabFare.serviceClass === "PREMIUM"
+                            ? "Premium"
+                            : "Eksekutif"}
+                          )
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                          <span className="text-3xl font-extrabold text-sky-950">
+                            {formatFareRange(kabFare.minFare, kabFare.maxFare)}
+                          </span>
+                          {kabFare.isPromoApplied &&
+                            kabFare.normalMaxFare !== null && (
+                              <span className="text-sm font-medium text-slate-500 line-through">
+                                Normal {formatRupiah(kabFare.normalMaxFare)}
+                              </span>
+                            )}
+                        </div>
+                      </div>
+                      {kabFare.isPromoApplied && (
+                        <span className="rounded-full bg-amber-200 px-3 py-1 text-[11px] font-bold text-amber-950">
+                          Tarif Promo Aktif
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  {lrtFare.requiresTransit && (
-                    <div className="mt-2 rounded-lg bg-amber-100 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
-                      Wajib transit di Stasiun Cawang (CWG) — tidak perlu tap
-                      out, tetap dihitung 1 tarif.
-                    </div>
-                  )}
-
-                  <p className="mt-2 text-[11px] text-slate-600">
-                    {lrtFare.note}
+                    <p className="mt-2 text-xs text-sky-900/85">
+                      {kabFare.note}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs font-medium text-slate-700">
+                    {kabFare.note}
                   </p>
-                </>
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* 4. KALKULATOR KERETA CEPAT WHOOSH */}
+          {calcMode === "WHOOSH" && (
+            <div className="mt-4 space-y-4">
+              <div>
+                <span className="inline-flex rounded-full border border-indigo-200 bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+                  Kereta Cepat Whoosh (KCIC)
+                </span>
+                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                  Estimasi Tarif Dinamis &amp; Kelas Kabin
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
+                <div>
+                  <label
+                    htmlFor="whoosh-origin"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Asal
+                  </label>
+                  <select
+                    id="whoosh-origin"
+                    value={whooshOrigin}
+                    onChange={(e) =>
+                      setWhooshOrigin(e.target.value as WhooshStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {WHOOSH_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWhooshOrigin(whooshDest);
+                    setWhooshDest(whooshOrigin);
+                  }}
+                  title="Tukar stasiun Whoosh"
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  ⇄
+                </button>
+
+                <div>
+                  <label
+                    htmlFor="whoosh-dest"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Tujuan
+                  </label>
+                  <select
+                    id="whoosh-dest"
+                    value={whooshDest}
+                    onChange={(e) =>
+                      setWhooshDest(e.target.value as WhooshStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {WHOOSH_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  {(
+                    [
+                      { id: "ECONOMY_PREMIUM", label: "Ekonomi Premium" },
+                      { id: "BUSINESS", label: "Business Class" },
+                      { id: "FIRST", label: "First Class" },
+                    ] as const
+                  ).map((cls) => (
+                    <button
+                      key={cls.id}
+                      type="button"
+                      onClick={() => setWhooshClass(cls.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        whooshClass === cls.id
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      {cls.label}
+                    </button>
+                  ))}
+                </div>
+
+                {whooshClass === "ECONOMY_PREMIUM" && (
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setWhooshSeason("REGULAR")}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        whooshSeason === "REGULAR"
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      Reguler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWhooshSeason("PEAK_SEASON")}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        whooshSeason === "PEAK_SEASON"
+                          ? "bg-white text-slate-900 shadow-sm"
+                          : "text-slate-600"
+                      }`}
+                    >
+                      Peak Season / Libur
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+                {whooshOrigin === whooshDest ? (
+                  <p className="text-xs font-medium text-slate-700">
+                    {whooshFare.note}
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-indigo-900">
+                          {WHOOSH_STATION_MAP[whooshOrigin].name} &rarr;{" "}
+                          {WHOOSH_STATION_MAP[whooshDest].name}
+                        </div>
+                        <div className="mt-0.5 text-3xl font-extrabold text-indigo-950">
+                          {whooshFare.isEstimatedUpperClass ? "s.d. " : ""}
+                          {formatFareRange(
+                            whooshFare.minFare,
+                            whooshFare.maxFare
+                          )}
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-indigo-100 px-3 py-1 text-[11px] font-bold text-indigo-900">
+                        Dynamic Pricing
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-indigo-900/85">
+                      {whooshFare.note}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 5. KALKULATOR KRL YOGYAKARTA */}
+          {calcMode === "KRL_JOGJA" && (
+            <div className="mt-4 space-y-4">
+              <div>
+                <span className="inline-flex rounded-full border border-orange-200 bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">
+                  KRL Yogyakarta (Yogyakarta – Palur)
+                </span>
+                <h3 className="mt-1.5 text-base font-bold text-slate-900">
+                  Tarif Flat {formatRupiah(KRL_JOGJA_FLAT_FARE)} Semua Relasi
+                </h3>
+              </div>
+
+              <div className="grid grid-cols-1 items-end gap-3 md:grid-cols-[1fr_auto_1fr]">
+                <div>
+                  <label
+                    htmlFor="jogja-origin"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Asal
+                  </label>
+                  <select
+                    id="jogja-origin"
+                    value={jogjaOrigin}
+                    onChange={(e) =>
+                      setJogjaOrigin(e.target.value as KrlJogjaStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {KRL_JOGJA_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJogjaOrigin(jogjaDest);
+                    setJogjaDest(jogjaOrigin);
+                  }}
+                  title="Tukar stasiun KRL Yogyakarta"
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 bg-slate-50 text-sm font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  ⇄
+                </button>
+
+                <div>
+                  <label
+                    htmlFor="jogja-dest"
+                    className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                  >
+                    Stasiun Tujuan
+                  </label>
+                  <select
+                    id="jogja-dest"
+                    value={jogjaDest}
+                    onChange={(e) =>
+                      setJogjaDest(e.target.value as KrlJogjaStationCode)
+                    }
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900"
+                  >
+                    {KRL_JOGJA_STATIONS.map((st) => (
+                      <option key={st.code} value={st.code}>
+                        {st.name} ({st.code})
+                        {st.alias ? ` • ${st.alias}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-4">
+                {jogjaOrigin === jogjaDest ? (
+                  <p className="text-xs font-medium text-slate-700">
+                    {jogjaFare.note}
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-orange-900">
+                          {KRL_JOGJA_STATION_MAP[jogjaOrigin].name} &rarr;{" "}
+                          {KRL_JOGJA_STATION_MAP[jogjaDest].name}
+                        </div>
+                        <div className="mt-0.5 text-3xl font-extrabold text-orange-950">
+                          {formatRupiah(jogjaFare.fare)}
+                        </div>
+                      </div>
+                      <div className="text-right text-xs text-orange-900/85">
+                        <div className="font-semibold">
+                          ~{jogjaFare.distanceKm} km • {jogjaFare.stopCount}{" "}
+                          stasiun
+                        </div>
+                        <div className="text-[11px]">Tarif Flat</div>
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs text-orange-900/85">
+                      {jogjaFare.note}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
       {/* BAGIAN 2: FILTER MODA & RINGKASAN SKEMA TARIF */}
       <section aria-labelledby="daftar-tarif-moda-heading" className="space-y-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2
-                id="daftar-tarif-moda-heading"
-                className="text-lg font-bold text-slate-900"
-              >
-                Perbandingan Tarif Semua Moda Kereta
-              </h2>
-              <p className="text-xs text-slate-500">
-                Filter berdasarkan moda, cari nama stasiun/rute, atau urutkan
-                berdasarkan tarif.
-              </p>
-            </div>
+          <div>
+            <h2
+              id="daftar-tarif-moda-heading"
+              className="text-lg font-bold text-slate-900"
+            >
+              Perbandingan Tarif Semua Moda Kereta
+            </h2>
+            <p className="text-xs text-slate-500">
+              Filter berdasarkan moda, cari nama stasiun/rute, atau urutkan
+              berdasarkan tarif.
+            </p>
           </div>
 
-          {/* Filter Tab Moda */}
           <div className="mt-4 flex flex-wrap gap-2">
             {(
-              ["ALL", "KRL", "LRT", "WHOOSH", "KA_BANDARA"] as readonly ModeFilter[]
+              [
+                "ALL",
+                "KRL",
+                "LRT",
+                "KA_BANDARA",
+                "WHOOSH",
+                "KRL_JOGJA",
+              ] as readonly ModeFilter[]
             ).map((mode) => (
               <button
                 key={mode}
@@ -504,13 +1184,12 @@ export default function TrainFareExplorer() {
             ))}
           </div>
 
-          {/* Pencarian & Pengurutan */}
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto]">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari rute, stasiun, atau catatan (mis. Halim, Bogor, promo, Business)..."
+              placeholder="Cari rute, stasiun, atau catatan (mis. Halim, Bogor, Solo, promo)..."
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
             />
             <select
@@ -543,7 +1222,9 @@ export default function TrainFareExplorer() {
                   <h3 className="mt-2 text-base font-bold text-slate-900">
                     {summary.name}
                   </h3>
-                  <p className="text-xs text-slate-500">{summary.schemeLabel}</p>
+                  <p className="text-xs text-slate-500">
+                    {summary.schemeLabel}
+                  </p>
                 </div>
                 <div className="text-right">
                   <div className="text-[11px] font-medium text-slate-500">
