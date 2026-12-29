@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   LRT_STATIONS,
   LRT_STATION_MAP,
@@ -65,7 +65,12 @@ function TripFareBadge({ fare }: { fare: LrtFareEstimate }) {
     >
       <span>{formatRupiah(fare.appliedFare)}</span>
       <span className="font-medium opacity-80">
-        • {fare.tariffPeriod === "PEAK" ? "Jam Sibuk" : fare.tariffPeriod === "HOLIDAY" ? "Libur" : "Non-Sibuk"}
+        •{" "}
+        {fare.tariffPeriod === "PEAK"
+          ? "Jam Sibuk"
+          : fare.tariffPeriod === "HOLIDAY"
+            ? "Libur"
+            : "Non-Sibuk"}
       </span>
     </span>
   );
@@ -426,9 +431,16 @@ function TransitTripCard({
 export default function LrtRouteFinder() {
   const [originCode, setOriginCode] = useState<LrtStationCode>("BEK");
   const [destinationCode, setDestinationCode] = useState<LrtStationCode>("TMI");
-  const [dayType, setDayType] = useState<LrtDayType>(getDefaultDayType);
+  // Nilai awal deterministik agar aman saat prerender (Cache Components Next.js 16)
+  const [dayType, setDayType] = useState<LrtDayType>("WEEKDAY");
   const [useTimeFilter, setUseTimeFilter] = useState<boolean>(false);
-  const [afterTime, setAfterTime] = useState<string>(getCurrentHHMM);
+  const [afterTime, setAfterTime] = useState<string>("07:00");
+
+  // Sinkronkan tipe hari & jam lokal browser setelah komponen mount di client
+  useEffect(() => {
+    setDayType(getDefaultDayType());
+    setAfterTime(getCurrentHHMM());
+  }, []);
 
   const groupedStations = useMemo(
     () => ({
